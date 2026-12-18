@@ -6,12 +6,14 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useAppTheme } from '../constants/theme';
+import { spacing } from '../constants/theme';
 import { AppButton } from './AppButton';
+import { useTheme } from './ThemeProvider';
 
 export interface EmptyStateProps {
   title: string;
-  message?: string;
+  subtitle?: string;
+  /** Optional custom glyph/node; defaults to a subtle ₹ badge. */
   icon?: ReactNode;
   actionLabel?: string;
   onAction?: () => void;
@@ -20,44 +22,63 @@ export interface EmptyStateProps {
 
 export function EmptyState({
   title,
-  message,
+  subtitle,
   icon,
   actionLabel,
   onAction,
   style,
 }: EmptyStateProps) {
-  const theme = useAppTheme();
+  const { theme } = useTheme();
 
   return (
-    <View style={[styles.container, { padding: theme.spacing.xxl }, style]}>
-      {icon ? (
-        <View style={{ marginBottom: theme.spacing.md }}>{icon}</View>
-      ) : null}
+    <View style={[styles.container, { paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl }, style]}>
+      <View
+        style={[
+          styles.symbol,
+          { backgroundColor: theme.colors.surfaceElevated },
+        ]}
+        accessible={false}
+        importantForAccessibility="no"
+      >
+        {icon ?? (
+          <Text
+            style={[
+              theme.typography.title,
+              { color: theme.colors.textSecondary },
+            ]}
+          >
+            ₹
+          </Text>
+        )}
+      </View>
+
       <Text
         style={[
-          theme.typography.cardHeader,
-          styles.textCenter,
-          { color: theme.colors.textPrimary, marginBottom: theme.spacing.xs },
+          theme.typography.section,
+          styles.centerText,
+          { color: theme.colors.textPrimary },
         ]}
       >
         {title}
       </Text>
-      {message ? (
+
+      {subtitle ? (
         <Text
           style={[
             theme.typography.meta,
-            styles.textCenter,
-            { color: theme.colors.textSecondary },
+            styles.centerText,
+            { color: theme.colors.textSecondary, marginTop: spacing.xs },
           ]}
         >
-          {message}
+          {subtitle}
         </Text>
       ) : null}
+
       {actionLabel && onAction ? (
         <AppButton
           label={actionLabel}
           onPress={onAction}
-          style={{ marginTop: theme.spacing.lg, minWidth: 160 }}
+          style={{ marginTop: spacing.lg, minWidth: 160 }}
         />
       ) : null}
     </View>
@@ -66,10 +87,19 @@ export function EmptyState({
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  textCenter: {
+  symbol: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
+  centerText: {
     textAlign: 'center',
   },
 });

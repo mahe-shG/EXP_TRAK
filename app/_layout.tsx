@@ -1,13 +1,36 @@
 import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
+import { StatusBar } from 'expo-status-bar';
+import { ThemeProvider, useTheme } from '../src/components/ThemeProvider';
 import { DB_NAME, migrate } from '../src/db/client';
+
+function RootNavigator() {
+  const { theme, isDark } = useTheme();
+
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.colors.bg },
+          headerStyle: { backgroundColor: theme.colors.surface },
+          headerTintColor: theme.colors.textPrimary,
+          headerTitleStyle: { color: theme.colors.textPrimary },
+        }}
+      >
+        <Stack.Screen name="(tabs)" />
+      </Stack>
+    </>
+  );
+}
 
 export default function RootLayout() {
   return (
     <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-      </Stack>
+      <ThemeProvider>
+        <RootNavigator />
+      </ThemeProvider>
     </SQLiteProvider>
   );
 }

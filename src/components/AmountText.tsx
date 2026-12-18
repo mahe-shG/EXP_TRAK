@@ -1,64 +1,77 @@
 import { StyleSheet, Text, type StyleProp, type TextStyle } from 'react-native';
-import { useAppTheme } from '../constants/theme';
 import { formatCompactINR, formatINR } from '../utils/money';
+import { useTheme } from './ThemeProvider';
 
-export type AmountTone =
-  | 'default'
-  | 'income'
-  | 'expense'
-  | 'warning'
-  | 'danger'
-  | 'accent'
-  | 'muted';
+export type AmountTone = 'neutral' | 'income' | 'expense' | 'danger' | 'warning';
 
 export interface AmountTextProps {
+  /** Amount in integer paise. */
   paise: number;
   tone?: AmountTone;
+  /** Prefix with `+`/`-` so colour is never the only signal. */
+  signed?: boolean;
+  /** Use compact Indian units (₹1.2K, ₹1.5L) instead of full rupees. */
   compact?: boolean;
-  showSign?: boolean;
-  masked?: boolean;
+  /** Render `₹••••` while the global privacy mask is on. Defaults to `true`. */
+  respectMask?: boolean;
+  /** Fit on one line, shrinking font for hero numbers. */
+  fit?: boolean;
   style?: StyleProp<TextStyle>;
+  accessibilityLabel?: string;
 }
 
 export function AmountText({
   paise,
-  tone = 'default',
+  tone = 'neutral',
+  signed = false,
   compact = false,
-  showSign = false,
-  masked = false,
+  respectMask = true,
+  fit = false,
   style,
+  accessibilityLabel,
 }: AmountTextProps) {
-  const theme = useAppTheme();
+  const { theme, privacyMask } = useTheme();
 
   const colorMap: Record<AmountTone, string> = {
-    default: theme.colors.textPrimary,
+    neutral: theme.colors.textPrimary,
     income: theme.colors.income,
     expense: theme.colors.expense,
-    warning: theme.colors.warning,
     danger: theme.colors.danger,
-    accent: theme.colors.accent,
-    muted: theme.colors.textSecondary,
+    warning: theme.colors.warning,
   };
 
+  const isMasked = respectMask && privacyMask;
+  const formatter = compact ? formatCompactINR : formatINR;
+
   let displayValue: string;
-  if (masked) {
+  if (isMasked) {
     displayValue = '₹••••';
+  } else if (signed) {
+    const sign =
+      tone === 'income'
+        ? '+'
+        : tone === 'expense' || tone === 'danger'
+          ? '-'
+          : paise < 0
+            ? '-'
+            : '+';
+    displayValue = `${sign}${formatter(Math.abs(paise))}`;
   } else {
-    const formatted = compact ? formatCompactINR(paise) : formatINR(paise);
-    if (showSign && paise >= 0 && tone === 'income') {
-      displayValue = `+${formatted}`;
-    } else if (showSign && paise >= 0 && (tone === 'expense' || tone === 'danger')) {
-      displayValue = `-${formatted}`;
-    } else {
-      displayValue = formatted;
-    }
+    displayValue = formatter(paise);
   }
 
   return (
     <Text
+      numberOfLines={fit ? 1 : undefined}
+      adjustsFontSizeToFit={fit}
+      minimumFontScale={fit ? 0.6 : undefined}
+      accessibilityLabel={
+        accessibilityLabel ?? (isMasked ? 'Amount hidden' : undefined)
+      }
       style={[
-        styles.tabular,
+        theme.typography.numeric,
         { color: colorMap[tone] },
+        fit && styles.fit,
         style,
       ]}
     >
@@ -68,7 +81,7 @@ export function AmountText({
 }
 
 const styles = StyleSheet.create({
-  tabular: {
-    fontVariant: ['tabular-nums'],
+  fit: {
+    flexShrink: 1,
   },
 });

@@ -4,56 +4,45 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useAppTheme } from '../constants/theme';
+import { radii } from '../constants/theme';
+import { useTheme } from './ThemeProvider';
 
 export interface ProgressBarProps {
-  /** Ratio from 0 to 1+ (e.g. spent / limit), or pass value/max instead. */
-  progress?: number;
-  value?: number;
-  max?: number;
+  /** Completion ratio, e.g. `spent / limit`. Values are clamped for the fill; >= 1 turns danger. */
+  ratio: number;
   height?: number;
   style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
 }
 
 export function ProgressBar({
-  progress,
-  value,
-  max,
+  ratio,
   height = 8,
   style,
+  accessibilityLabel,
 }: ProgressBarProps) {
-  const theme = useAppTheme();
+  const { theme } = useTheme();
 
-  let ratio = 0;
-  if (typeof progress === 'number' && Number.isFinite(progress)) {
-    ratio = Math.max(0, progress);
-  } else if (
-    typeof value === 'number' &&
-    typeof max === 'number' &&
-    max > 0 &&
-    Number.isFinite(value) &&
-    Number.isFinite(max)
-  ) {
-    ratio = Math.max(0, value / max);
-  }
+  const safeRatio = Number.isFinite(ratio) ? ratio : 0;
+  const clampedRatio = Math.min(1, Math.max(0, safeRatio));
 
-  const clampedPercent = Math.min(100, ratio * 100);
   const fillColor =
-    ratio >= 1
+    safeRatio >= 1
       ? theme.colors.danger
-      : ratio >= 0.8
+      : safeRatio >= 0.8
         ? theme.colors.warning
         : theme.colors.accent;
 
   return (
     <View
       accessibilityRole="progressbar"
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(clampedPercent) }}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(clampedRatio * 100) }}
       style={[
         styles.track,
         {
           height,
-          borderRadius: theme.radii.pill,
+          borderRadius: radii.pill,
           backgroundColor: theme.colors.surfaceElevated,
         },
         style,
@@ -63,9 +52,9 @@ export function ProgressBar({
         style={[
           styles.fill,
           {
-            width: `${clampedPercent}%`,
+            width: `${clampedRatio * 100}%`,
             height,
-            borderRadius: theme.radii.pill,
+            borderRadius: radii.pill,
             backgroundColor: fillColor,
           },
         ]}

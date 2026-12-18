@@ -5,62 +5,54 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useAppTheme } from '../constants/theme';
-
-export type ChipTone = 'accent' | 'warning' | 'danger' | 'info';
+import { radii, spacing, typography } from '../constants/theme';
+import { useTheme } from './ThemeProvider';
 
 export interface ChipProps {
   label: string;
-  selected?: boolean;
+  active?: boolean;
   onPress: () => void;
-  tone?: ChipTone;
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-const HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
+/** 40dp tall pill + 4dp vertical hitSlop = 48dp effective touch target. */
+const HIT_SLOP = { top: 4, bottom: 4 };
 
 export function Chip({
   label,
-  selected = false,
+  active = false,
   onPress,
-  tone = 'accent',
+  disabled = false,
   style,
 }: ChipProps) {
-  const theme = useAppTheme();
+  const { theme } = useTheme();
 
-  const activeBg =
-    tone === 'warning'
-      ? theme.colors.warning
-      : tone === 'danger'
-        ? theme.colors.danger
-        : tone === 'info'
-          ? theme.colors.info
-          : theme.colors.accent;
+  const backgroundColor = active
+    ? theme.colors.accent
+    : theme.colors.surface;
+  const borderColor = active ? theme.colors.accent : theme.colors.border;
+  const textColor = active ? theme.colors.onAccent : theme.colors.textPrimary;
 
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       hitSlop={HIT_SLOP}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected: active, disabled }}
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? activeBg : theme.colors.surfaceElevated,
-          borderColor: selected ? activeBg : theme.colors.border,
-          borderRadius: theme.radii.pill,
-          paddingHorizontal: theme.spacing.md,
-          opacity: pressed ? 0.8 : 1,
+          backgroundColor,
+          borderColor,
+          borderRadius: radii.pill,
+          opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
         },
         style,
       ]}
     >
-      <Text
-        style={[
-          theme.typography.badge,
-          { color: selected ? '#FFFFFF' : theme.colors.textPrimary },
-        ]}
-      >
+      <Text style={[typography.badge, styles.label, { color: textColor }]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -70,8 +62,13 @@ export function Chip({
 const styles = StyleSheet.create({
   chip: {
     minHeight: 40,
+    paddingHorizontal: spacing.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

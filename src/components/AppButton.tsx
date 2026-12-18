@@ -6,7 +6,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useAppTheme } from '../constants/theme';
+import { radii } from '../constants/theme';
+import { useTheme } from './ThemeProvider';
 
 export type AppButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost';
 
@@ -29,7 +30,7 @@ export function AppButton({
   style,
   accessibilityLabel,
 }: AppButtonProps) {
-  const theme = useAppTheme();
+  const { theme } = useTheme();
   const isDisabled = disabled || loading;
 
   const backgroundColor =
@@ -42,11 +43,15 @@ export function AppButton({
           : 'transparent';
 
   const borderColor =
-    variant === 'secondary' ? theme.colors.border : 'transparent';
+    variant === 'secondary'
+      ? theme.colors.border
+      : variant === 'destructive' || variant === 'primary'
+        ? backgroundColor
+        : 'transparent';
 
   const textColor =
     variant === 'primary' || variant === 'destructive'
-      ? '#FFFFFF'
+      ? theme.colors.onAccent
       : variant === 'ghost'
         ? theme.colors.accent
         : theme.colors.textPrimary;
@@ -60,13 +65,13 @@ export function AppButton({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.button,
+        theme.typography.body,
         {
           backgroundColor,
           borderColor,
-          borderWidth: variant === 'secondary' ? 1 : 0,
-          borderRadius: theme.radii.control,
-          paddingHorizontal: theme.spacing.lg,
-          opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
+          borderWidth: 1,
+          borderRadius: radii.control,
+          opacity: isDisabled ? 0.5 : pressed ? 0.85 : 1,
         },
         style,
       ]}
@@ -74,9 +79,7 @@ export function AppButton({
       {loading ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : (
-        <Text style={[theme.typography.body, styles.label, { color: textColor }]}>
-          {label}
-        </Text>
+        <Text style={[styles.label, { color: textColor }]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -85,11 +88,13 @@ export function AppButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: 48,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexDirection: 'row',
   },
   label: {
+    fontSize: 15,
     fontWeight: '600',
   },
 });

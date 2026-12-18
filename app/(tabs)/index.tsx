@@ -13,9 +13,20 @@ import {
   View,
 } from 'react-native';
 import {
+  AmountText,
+  AppButton,
+  Card,
+  Chip,
+  EmptyState,
+  ScreenContainer,
+  Snackbar,
+  useTheme,
+} from '../../src/components';
+import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
 } from '../../src/constants/categories';
+import type { AppTheme } from '../../src/constants/theme';
 import {
   getMonthTotals,
   listExpenses,
@@ -24,7 +35,6 @@ import {
   type ExpenseFilters,
   type MonthTotals,
 } from '../../src/db/expenses';
-import { formatINR } from '../../src/utils/money';
 import { consumeLastDeletedExpense } from '../../src/utils/undo';
 
 interface ExpenseSection {
@@ -88,6 +98,40 @@ function formatPaymentMode(mode: Expense['payment_mode']): string | null {
   return mode === 'upi' ? 'UPI' : mode.charAt(0).toUpperCase() + mode.slice(1);
 }
 
+const rowStyles = StyleSheet.create({
+  row: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  rowPressed: {
+    opacity: 0.75,
+  },
+  rowLeft: {
+    flex: 1,
+  },
+  category: {
+    fontWeight: '600',
+  },
+  note: {
+    marginTop: 2,
+  },
+  paymentMode: {
+    marginTop: 2,
+  },
+  amount: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+});
+
 const ExpenseRow = React.memo(function ExpenseRow({
   item,
   onPress,
@@ -95,35 +139,64 @@ const ExpenseRow = React.memo(function ExpenseRow({
   item: Expense;
   onPress: (id: number) => void;
 }) {
+  const { theme } = useTheme();
   const isIncome = item.type === 'income';
   const paymentMode = formatPaymentMode(item.payment_mode);
 
   return (
     <Pressable
       onPress={() => onPress(item.id)}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={({ pressed }) => [
+        rowStyles.row,
+        {
+          backgroundColor: theme.colors.surface,
+          borderColor: theme.colors.border,
+        },
+        pressed && rowStyles.rowPressed,
+      ]}
       accessibilityRole="button"
     >
-      <View style={styles.rowLeft}>
-        <Text style={styles.category}>{item.category}</Text>
+      <View style={rowStyles.rowLeft}>
+        <Text
+          style={[
+            theme.typography.body,
+            rowStyles.category,
+            { color: theme.colors.textPrimary },
+          ]}
+          numberOfLines={1}
+        >
+          {item.category}
+        </Text>
         {item.note ? (
-          <Text style={styles.note} numberOfLines={1}>
+          <Text
+            style={[
+              theme.typography.meta,
+              rowStyles.note,
+              { color: theme.colors.textSecondary },
+            ]}
+            numberOfLines={1}
+          >
             {item.note}
           </Text>
         ) : null}
         {paymentMode ? (
-          <Text style={styles.paymentMode}>{paymentMode}</Text>
+          <Text
+            style={[
+              theme.typography.badge,
+              rowStyles.paymentMode,
+              { color: theme.colors.textSecondary },
+            ]}
+          >
+            {paymentMode}
+          </Text>
         ) : null}
       </View>
-      <Text
-        style={[
-          styles.amount,
-          isIncome ? styles.incomeText : styles.expenseText,
-        ]}
-      >
-        {isIncome ? '+' : '-'}
-        {formatINR(item.amount)}
-      </Text>
+      <AmountText
+        paise={item.amount}
+        tone={isIncome ? 'income' : 'expense'}
+        signed
+        style={rowStyles.amount}
+      />
     </Pressable>
   );
 });
@@ -136,6 +209,8 @@ const INITIAL_TOTALS: MonthTotals = {
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [totals, setTotals] = useState<MonthTotals>(INITIAL_TOTALS);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -335,46 +410,50 @@ export default function HomeScreen() {
     ({ section }: { section: ExpenseSection }) => (
       <Text style={styles.sectionHeader}>{section.title}</Text>
     ),
-    []
+    [styles]
   );
 
   const listHeaderElement = useMemo(
     () => (
       <View>
-        <View style={styles.summaryCard}>
-          <Text style={styles.monthLabel}>{currentMonthLabel} (current month)</Text>
-          <Text style={styles.balanceLabel}>Balance</Text>
-          <Text
-            style={[
-              styles.balanceValue,
-              totals.balance < 0 ? styles.expenseText : styles.balancePositive,
-            ]}
-          >
-            {formatINR(totals.balance)}
+        <Card style={styles.summaryCard}>
+          <Text style={styles.monthLabel}>
+            {currentMonthLabel} (current month)
           </Text>
+          <Text style={styles.balanceLabel}>Balance</Text>
+          <AmountText
+            paise={totals.balance}
+            tone={totals.balance < 0 ? 'expense' : 'neutral'}
+            fit
+            style={styles.balanceValue}
+          />
           <View style={styles.summaryRow}>
             <View style={styles.summaryCol}>
               <Text style={styles.statLabel}>Spent</Text>
-              <Text style={[styles.statValue, styles.expenseText]}>
-                {formatINR(totals.spent)}
-              </Text>
+              <AmountText
+                paise={totals.spent}
+                tone="expense"
+                style={styles.statValue}
+              />
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryCol}>
               <Text style={styles.statLabel}>Income</Text>
-              <Text style={[styles.statValue, styles.incomeText]}>
-                {formatINR(totals.income)}
-              </Text>
+              <AmountText
+                paise={totals.income}
+                tone="income"
+                style={styles.statValue}
+              />
             </View>
           </View>
-        </View>
+        </Card>
 
         <View style={styles.filterSection}>
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search by note..."
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={theme.colors.textSecondary}
             style={styles.searchInput}
             clearButtonMode="while-editing"
             autoCapitalize="none"
@@ -387,55 +466,24 @@ export default function HomeScreen() {
             contentContainerStyle={styles.chipsScroll}
             keyboardShouldPersistTaps="handled"
           >
-            {ALL_CATEGORIES.map((cat) => {
-              const selected = cat === selectedCategory;
-              return (
-                <Pressable
-                  key={cat}
-                  onPress={() => setSelectedCategory(cat)}
-                  style={[styles.chip, selected && styles.chipSelected]}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected && styles.chipTextSelected,
-                    ]}
-                  >
-                    {cat}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {ALL_CATEGORIES.map((cat) => (
+              <Chip
+                key={cat}
+                label={cat}
+                active={cat === selectedCategory}
+                onPress={() => setSelectedCategory(cat)}
+              />
+            ))}
           </ScrollView>
 
           <View style={styles.filterActionsRow}>
-            <Pressable
+            <Chip
+              label={showDateFilter ? 'Hide Date Range' : 'Date Range'}
+              active={hasDateRange}
               onPress={() => setShowDateFilter((prev) => !prev)}
-              style={[
-                styles.dateToggleButton,
-                hasDateRange && styles.dateToggleActive,
-              ]}
-              accessibilityRole="button"
-            >
-              <Text
-                style={[
-                  styles.dateToggleText,
-                  hasDateRange && styles.chipTextSelected,
-                ]}
-              >
-                {showDateFilter ? 'Hide Date Range' : 'Date Range'}
-              </Text>
-            </Pressable>
-
+            />
             {hasActiveFilters ? (
-              <Pressable
-                onPress={handleClearFilters}
-                style={styles.clearButton}
-                accessibilityRole="button"
-              >
-                <Text style={styles.clearButtonText}>Clear</Text>
-              </Pressable>
+              <Chip label="Clear" onPress={handleClearFilters} />
             ) : null}
           </View>
 
@@ -443,12 +491,14 @@ export default function HomeScreen() {
             <View style={styles.dateInputsWrap}>
               <View style={styles.dateInputsRow}>
                 <View style={styles.dateInputCol}>
-                  <Text style={styles.dateInputLabel}>Start (YYYY-MM-DD)</Text>
+                  <Text style={styles.dateInputLabel}>
+                    Start (YYYY-MM-DD)
+                  </Text>
                   <TextInput
                     value={startDate}
                     onChangeText={setStartDate}
                     placeholder="2026-12-01"
-                    placeholderTextColor="#9CA3AF"
+                    placeholderTextColor={theme.colors.textSecondary}
                     style={styles.dateInput}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -460,7 +510,7 @@ export default function HomeScreen() {
                     value={endDate}
                     onChangeText={setEndDate}
                     placeholder="2026-12-31"
-                    placeholderTextColor="#9CA3AF"
+                    placeholderTextColor={theme.colors.textSecondary}
                     style={styles.dateInput}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -487,6 +537,8 @@ export default function HomeScreen() {
       startDate,
       endDate,
       dateFilterError,
+      styles,
+      theme.colors.textSecondary,
     ]
   );
 
@@ -494,7 +546,7 @@ export default function HomeScreen() {
     if (!hasLoaded) {
       return (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color="#111827" />
+          <ActivityIndicator size="large" color={theme.colors.accent} />
         </View>
       );
     }
@@ -503,45 +555,38 @@ export default function HomeScreen() {
       return (
         <View style={styles.centerState}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable
-            onPress={handleRetry}
-            style={styles.retryButton}
-            accessibilityRole="button"
-          >
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
+          <AppButton label="Retry" onPress={handleRetry} />
         </View>
       );
     }
 
     if (hasActiveFilters) {
       return (
-        <View style={styles.centerState}>
-          <Text style={styles.emptyTitle}>No matching transactions</Text>
-          <Text style={styles.emptySubtitle}>
-            Try adjusting your search or tap Clear to reset filters.
-          </Text>
-        </View>
+        <EmptyState
+          style={styles.emptyState}
+          title="No matching transactions"
+          subtitle="Try adjusting your search or tap Clear to reset filters."
+        />
       );
     }
 
     return (
-      <View style={styles.centerState}>
-        <Text style={styles.emptyTitle}>No transactions this month</Text>
-        <Text style={styles.emptySubtitle}>
-          Tap the + button to add your first expense or income.
-        </Text>
-      </View>
+      <EmptyState
+        style={styles.emptyState}
+        title="No transactions this month"
+        subtitle="Tap the + button to add your first expense or income."
+      />
     );
-  }, [hasLoaded, error, handleRetry, hasActiveFilters]);
+  }, [hasLoaded, error, handleRetry, hasActiveFilters, styles, theme.colors.accent]);
 
   const handleAddPress = useCallback(() => {
     router.push('/add-expense');
   }, []);
 
   return (
-    <View style={styles.container}>
+    <ScreenContainer padded={false} edges={['left', 'right']}>
       <SectionList
+        style={styles.list}
         sections={sections}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -550,30 +595,24 @@ export default function HomeScreen() {
         ListEmptyComponent={renderEmpty}
         contentContainerStyle={[
           styles.listContent,
-          pendingUndo && styles.listContentWithSnackbar,
+          pendingUndo !== null && styles.listContentWithSnackbar,
         ]}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
       />
 
-      {pendingUndo ? (
-        <View style={styles.snackbar}>
-          <Text style={styles.snackbarText}>Entry deleted</Text>
-          <Pressable
-            onPress={handleUndo}
-            style={styles.undoButton}
-            accessibilityRole="button"
-          >
-            <Text style={styles.undoButtonText}>Undo</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <Snackbar
+        visible={pendingUndo !== null}
+        message="Entry deleted"
+        actionLabel="Undo"
+        onAction={handleUndo}
+      />
 
       <Pressable
         onPress={handleAddPress}
         style={({ pressed }) => [
           styles.fab,
-          pendingUndo && styles.fabRaised,
+          pendingUndo !== null && styles.fabRaised,
           pressed && styles.fabPressed,
         ]}
         accessibilityRole="button"
@@ -581,341 +620,173 @@ export default function HomeScreen() {
       >
         <Text style={styles.fabText}>+</Text>
       </Pressable>
-    </View>
+    </ScreenContainer>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F6F8',
-  },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 96,
-    flexGrow: 1,
-  },
-  listContentWithSnackbar: {
-    paddingBottom: 156,
-  },
-  summaryCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-  },
-  monthLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#6B7280',
-    marginBottom: 8,
-  },
-  balanceLabel: {
-    fontSize: 13,
-    color: '#6B7280',
-  },
-  balanceValue: {
-    fontSize: 28,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
-    marginBottom: 16,
-  },
-  balancePositive: {
-    color: '#111827',
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E7EB',
-    paddingTop: 12,
-  },
-  summaryCol: {
-    flex: 1,
-  },
-  summaryDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 36,
-    backgroundColor: '#E5E7EB',
-    marginHorizontal: 12,
-  },
-  statLabel: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginBottom: 2,
-  },
-  statValue: {
-    fontSize: 16,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  filterSection: {
-    marginBottom: 10,
-  },
-  searchInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    minHeight: 46,
-    fontSize: 15,
-    color: '#111827',
-    marginBottom: 10,
-  },
-  chipsScroll: {
-    gap: 8,
-    paddingBottom: 10,
-  },
-  chip: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipSelected: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  chipTextSelected: {
-    color: '#FFFFFF',
-  },
-  filterActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dateToggleButton: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dateToggleActive: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
-  },
-  dateToggleText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  clearButton: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  dateInputsWrap: {
-    marginTop: 10,
-  },
-  dateInputsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  dateInputCol: {
-    flex: 1,
-  },
-  dateInputLabel: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#6B7280',
-    marginBottom: 4,
-  },
-  dateInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 44,
-    fontSize: 14,
-    color: '#111827',
-  },
-  filterErrorText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#DC2626',
-    marginTop: 6,
-  },
-  sectionHeader: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6B7280',
-    marginTop: 8,
-    marginBottom: 6,
-    paddingHorizontal: 4,
-  },
-  row: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowPressed: {
-    opacity: 0.75,
-  },
-  rowLeft: {
-    flex: 1,
-  },
-  category: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  note: {
-    fontSize: 13,
-    color: '#4B5563',
-    marginTop: 2,
-  },
-  paymentMode: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 2,
-  },
-  amount: {
-    fontSize: 15,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  expenseText: {
-    color: '#DC2626',
-  },
-  incomeText: {
-    color: '#16A34A',
-  },
-  centerState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 36,
-    paddingHorizontal: 24,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 6,
-    textAlign: 'center',
-  },
-  emptySubtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'center',
-  },
-  errorText: {
-    fontSize: 14,
-    color: '#DC2626',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  retryButton: {
-    minHeight: 48,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    backgroundColor: '#111827',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  retryText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  snackbar: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 16,
-    minHeight: 52,
-    borderRadius: 12,
-    backgroundColor: '#1F2937',
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-  },
-  snackbarText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#F9FAFB',
-  },
-  undoButton: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-  },
-  undoButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#93C5FD',
-    textTransform: 'uppercase',
-  },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#111827',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-  },
-  fabRaised: {
-    bottom: 84,
-  },
-  fabPressed: {
-    opacity: 0.85,
-  },
-  fabText: {
-    color: '#FFFFFF',
-    fontSize: 30,
-    lineHeight: 32,
-    fontWeight: '400',
-  },
-});
+function createStyles(theme: AppTheme) {
+  const { colors, spacing, radii, typography, layout } = theme;
+
+  return StyleSheet.create({
+    list: {
+      flex: 1,
+    },
+    listContent: {
+      paddingHorizontal: layout.screenPadding,
+      paddingTop: spacing.lg,
+      paddingBottom: layout.bottomListPadding,
+      flexGrow: 1,
+    },
+    listContentWithSnackbar: {
+      paddingBottom: layout.bottomListPadding + 60,
+    },
+    summaryCard: {
+      marginBottom: spacing.md,
+    },
+    monthLabel: {
+      ...typography.meta,
+      color: colors.textSecondary,
+      marginBottom: spacing.sm,
+    },
+    balanceLabel: {
+      ...typography.meta,
+      color: colors.textSecondary,
+    },
+    balanceValue: {
+      ...typography.hero,
+      marginTop: 2,
+      marginBottom: spacing.lg,
+    },
+    summaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: spacing.md,
+    },
+    summaryCol: {
+      flex: 1,
+    },
+    summaryDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 36,
+      backgroundColor: colors.border,
+      marginHorizontal: spacing.md,
+    },
+    statLabel: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      marginBottom: 2,
+    },
+    statValue: {
+      ...typography.section,
+    },
+    filterSection: {
+      marginBottom: spacing.sm,
+    },
+    searchInput: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.control,
+      paddingHorizontal: 14,
+      paddingVertical: spacing.md,
+      minHeight: layout.minTouchTarget,
+      ...typography.body,
+      color: colors.textPrimary,
+      marginBottom: spacing.md,
+    },
+    chipsScroll: {
+      gap: spacing.sm,
+      paddingBottom: spacing.md,
+    },
+    filterActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    dateInputsWrap: {
+      marginTop: spacing.md,
+    },
+    dateInputsRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    dateInputCol: {
+      flex: 1,
+    },
+    dateInputLabel: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      marginBottom: spacing.xs,
+    },
+    dateInput: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.control,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      minHeight: layout.minTouchTarget,
+      ...typography.body,
+      color: colors.textPrimary,
+    },
+    filterErrorText: {
+      ...typography.badge,
+      color: colors.danger,
+      marginTop: spacing.xs,
+    },
+    sectionHeader: {
+      ...typography.meta,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+      marginBottom: spacing.xs,
+      paddingHorizontal: spacing.xs,
+    },
+    centerState: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 36,
+      paddingHorizontal: spacing.xxl,
+    },
+    emptyState: {
+      paddingVertical: 36,
+    },
+    errorText: {
+      ...typography.body,
+      color: colors.danger,
+      textAlign: 'center',
+      marginBottom: spacing.md,
+    },
+    fab: {
+      position: 'absolute',
+      right: spacing.xl,
+      bottom: spacing.xl,
+      width: layout.fabSize,
+      height: layout.fabSize,
+      borderRadius: layout.fabSize / 2,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      elevation: 4,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.25,
+      shadowRadius: 4,
+    },
+    fabRaised: {
+      bottom: spacing.xl + 68,
+    },
+    fabPressed: {
+      opacity: 0.85,
+    },
+    fabText: {
+      color: colors.onAccent,
+      fontSize: 30,
+      lineHeight: 32,
+      fontWeight: '400',
+    },
+  });
+}
