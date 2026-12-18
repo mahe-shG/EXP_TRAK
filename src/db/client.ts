@@ -47,7 +47,7 @@ const SCHEMA_V1_SQL = `
   CREATE INDEX idx_repayments_lend ON repayments(lend_id);
 `;
 
-const SCHEMA_V2_SQL = `
+const SCHEMA_V2_TABLES_SQL = `
   CREATE TABLE IF NOT EXISTS budgets (
     category TEXT PRIMARY KEY,
     monthly_limit INTEGER NOT NULL CHECK (monthly_limit > 0),
@@ -78,17 +78,16 @@ const SCHEMA_V2_SQL = `
     latency_ms INTEGER,
     created_at TEXT NOT NULL
   );
+`;
 
-  ALTER TABLE lends ADD COLUMN waived_amount INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE lends ADD COLUMN settled_at TEXT;
-
+const SCHEMA_V2_INDEXES_SQL = `
   CREATE INDEX IF NOT EXISTS idx_expenses_cat_date ON expenses(category, date);
   CREATE INDEX IF NOT EXISTS idx_lends_status_due ON lends(status, due_date);
   CREATE INDEX IF NOT EXISTS idx_ai_log_feature_date ON ai_log(feature, created_at);
 `;
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
-  // WAL mode must be set outside a transaction.
+  // SQLite forbids changing journal_mode or foreign_keys inside a transaction.
   await db.execAsync('PRAGMA journal_mode = WAL;');
   await db.execAsync('PRAGMA foreign_keys = ON;');
 
@@ -105,7 +104,23 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
 
   if (currentVersion < 2) {
     await db.withTransactionAsync(async () => {
-      await db.execAsync(SCHEMA_V2_SQL);
+      await db.execAsync(SCHEMA_V2_TABLES_SQL);
+
+      const columns = await db.getAllAsync<{ name: string }>(
+        'PRAGMA table_info(lends);'
+      );
+      const columnNames = new Set(columns.map((c) => c.name));
+
+      if (!columnNames.has('waived_amount')) {
+        await db.execAsync(
+          'ALTER TABLE lends ADD COLUMN waived_amount INTEGER NOT NULL DEFAULT 0;'
+        );
+      }
+      if (!columnNames.has('settled_at')) {
+        await db.execAsync('ALTER TABLE lends ADD COLUMN settled_at TEXT;');
+      }
+
+      await db.execAsync(SCHEMA_V2_INDEXES_SQL);
       await db.execAsync('PRAGMA user_version = 2;');
     });
     currentVersion = 2;
@@ -115,10 +130,14 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     const versionRow = await db.getFirstAsync<{ user_version: number }>(
       'PRAGMA user_version;'
     );
+    const journalRow = await db.getFirstAsync<{ journal_mode: string }>(
+      'PRAGMA journal_mode;'
+    );
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;"
     );
     console.log('[DB] user_version:', versionRow?.user_version ?? 0);
+    console.log('[DB] journal_mode:', journalRow?.journal_mode ?? 'unknown');
     console.log(
       '[DB] Tables:',
       tables.map((t) => t.name)
