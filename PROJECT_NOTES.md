@@ -3,8 +3,9 @@
 - **Repository:** `mahe-shG/EXP_TRAK`
 - **Master Spec:** [exp_trak_master_plan_mobile_first_ai_spec.md](./exp_trak_master_plan_mobile_first_ai_spec.md)
 - **Expo SDK Version:** `~58.1.4` (from `package.json`)
-- **Completed:** Phases 0–2
-- **Current phase:** Phase 3
+- **Completed:** Phases 0–3
+- **Current phase:** Phase 3.5
+- **Locked Android Package:** `com.mahesh.expensetracker` (NEVER change this after Phase 3.5 — identifies the app for updates and EAS keystore)
 
 ## App & Stack
 Personal expense tracker (`EXP_TRAK`), native Android APK (portrait phone, one-handed daily driver), offline-first, single user. No backend.
