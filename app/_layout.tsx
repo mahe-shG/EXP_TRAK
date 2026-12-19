@@ -20,6 +20,14 @@ function RootNavigator() {
         }}
       >
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="add-lend"
+          options={{ headerShown: true, title: 'Add Lend / Borrow' }}
+        />
+        <Stack.Screen
+          name="person/[id]"
+          options={{ headerShown: true, title: 'Ledger' }}
+        />
       </Stack>
     </>
   );

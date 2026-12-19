@@ -35,6 +35,7 @@ import {
   type ExpenseFilters,
   type MonthTotals,
 } from '../../src/db/expenses';
+import { getPendingTotals, type PendingTotals } from '../../src/db/lends';
 import { consumeLastDeletedExpense } from '../../src/utils/undo';
 
 interface ExpenseSection {
@@ -207,11 +208,20 @@ const INITIAL_TOTALS: MonthTotals = {
   balance: 0,
 };
 
+const INITIAL_LENT_TOTALS: PendingTotals = {
+  owedToMe: 0,
+  owedByMe: 0,
+  owedToMePeopleCount: 0,
+  owedByMePeopleCount: 0,
+  overdueCount: 0,
+};
+
 export default function HomeScreen() {
   const db = useSQLiteContext();
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [totals, setTotals] = useState<MonthTotals>(INITIAL_TOTALS);
+  const [lentTotals, setLentTotals] = useState<PendingTotals>(INITIAL_LENT_TOTALS);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -313,16 +323,21 @@ export default function HomeScreen() {
         }
 
         const totalsPromise = getMonthTotals(db, currentMonth);
+        const lentTotalsPromise = getPendingTotals(db);
         const shouldQueryExpenses = !hasDateRange || !dateFilterError;
         const expensesPromise = shouldQueryExpenses
           ? listExpenses(db, filters)
           : null;
 
-        const nextTotals = await totalsPromise;
-        const nextExpenses = expensesPromise ? await expensesPromise : null;
+        const [nextTotals, nextLentTotals, nextExpenses] = await Promise.all([
+          totalsPromise,
+          lentTotalsPromise,
+          expensesPromise ?? Promise.resolve(null),
+        ]);
 
         if (active) {
           setTotals(nextTotals);
+          setLentTotals(nextLentTotals);
           if (nextExpenses !== null) {
             setExpenses(nextExpenses);
           }
@@ -448,6 +463,44 @@ export default function HomeScreen() {
           </View>
         </Card>
 
+        {lentTotals.owedToMe > 0 || lentTotals.owedByMe > 0 ? (
+          <Pressable
+            onPress={() => router.navigate('/(tabs)/lent')}
+            accessibilityRole="button"
+            accessibilityLabel="View lent and borrowed ledger"
+            style={({ pressed }) => [
+              styles.lentPill,
+              { opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Text style={styles.lentPillText} numberOfLines={1}>
+              {lentTotals.owedToMe > 0 ? (
+                <>
+                  {'Owed to you '}
+                  <AmountText
+                    paise={lentTotals.owedToMe}
+                    tone="income"
+                    respectMask
+                    style={styles.lentPillAmount}
+                  />
+                </>
+              ) : null}
+              {lentTotals.owedToMe > 0 && lentTotals.owedByMe > 0 ? '  •  ' : null}
+              {lentTotals.owedByMe > 0 ? (
+                <>
+                  {'You owe '}
+                  <AmountText
+                    paise={lentTotals.owedByMe}
+                    tone="expense"
+                    respectMask
+                    style={styles.lentPillAmount}
+                  />
+                </>
+              ) : null}
+            </Text>
+          </Pressable>
+        ) : null}
+
         <View style={styles.filterSection}>
           <TextInput
             value={searchQuery}
@@ -528,6 +581,7 @@ export default function HomeScreen() {
     [
       currentMonthLabel,
       totals,
+      lentTotals,
       searchQuery,
       selectedCategory,
       showDateFilter,
@@ -680,6 +734,24 @@ function createStyles(theme: AppTheme) {
     },
     statValue: {
       ...typography.section,
+    },
+    lentPill: {
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      paddingHorizontal: spacing.md,
+      justifyContent: 'center',
+      marginBottom: spacing.md,
+    },
+    lentPillText: {
+      ...typography.meta,
+      color: colors.textSecondary,
+    },
+    lentPillAmount: {
+      ...typography.meta,
+      fontWeight: '600',
     },
     filterSection: {
       marginBottom: spacing.sm,
