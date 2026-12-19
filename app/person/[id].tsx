@@ -35,6 +35,7 @@ import {
   type LendWithRepayments,
   type PersonLedger,
 } from '../../src/db/lends';
+import { safeRefreshReminders } from '../../src/services/notifications';
 import {
   formatDisplayDate,
   parseISOStrict,
@@ -169,6 +170,7 @@ export default function PersonLedgerScreen() {
         amount: amountPaise,
         date: trimmedDate,
       });
+      safeRefreshReminders(db);
       setRepayTarget(null);
       await loadLedger();
       setSnackbarMsg(
@@ -200,6 +202,7 @@ export default function PersonLedgerScreen() {
             void (async () => {
               try {
                 await settleLend(db, lend.id);
+                safeRefreshReminders(db);
                 await loadLedger();
                 setSnackbarMsg('Marked as settled');
               } catch (err) {
@@ -229,6 +232,7 @@ export default function PersonLedgerScreen() {
               void (async () => {
                 try {
                   await deleteLend(db, lend.id);
+                  safeRefreshReminders(db);
                   const next = await getPersonLedger(db, personId);
                   if (next.lends.length === 0) {
                     router.replace('/(tabs)/lent');

@@ -22,6 +22,7 @@ import {
   type LendDirection,
   type Person,
 } from '../src/db/lends';
+import { safeRefreshReminders } from '../src/services/notifications';
 import {
   addDaysISO,
   isOverdue,
@@ -141,6 +142,7 @@ export default function AddLendScreen() {
         dueDate: trimmedDue || null,
         note: note.trim() || null,
       });
+      safeRefreshReminders(db);
       router.back();
     } catch (err) {
       setError(
