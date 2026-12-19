@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -587,6 +587,27 @@ export default function SettingsScreen() {
           />
         </Card>
 
+        <Card style={styles.card}>
+          <Pressable
+            onPress={() => router.push('/recurring')}
+            accessibilityRole="button"
+            accessibilityLabel="Recurring rules"
+            accessibilityHint="Opens recurring expense and income rules"
+            style={({ pressed }) => [
+              styles.linkRow,
+              { opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <View style={styles.linkTextCol}>
+              <Text style={styles.rowTitle}>Recurring rules</Text>
+              <Text style={styles.rowSubtitle}>
+                Monthly expense and income templates
+              </Text>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        </Card>
+
         <Text style={styles.footerNote}>
           Backup, app lock and AI settings arrive in later phases.
         </Text>
@@ -773,6 +794,19 @@ function createStyles(theme: AppTheme) {
       color: colors.textPrimary,
       flex: 1,
       lineHeight: 20,
+    },
+    linkRow: {
+      minHeight: layout.minTouchTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    linkTextCol: {
+      flex: 1,
+    },
+    chevron: {
+      ...typography.title,
+      color: colors.textSecondary,
     },
     footerNote: {
       ...typography.meta,

@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '../src/components';
 import { CATEGORIES_BY_TYPE } from '../src/constants/categories';
 import {
   addExpense,
@@ -75,6 +76,7 @@ export default function AddExpenseScreen() {
   const [dateText, setDateText] = useState(getTodayIso);
 
   const [loadedEntry, setLoadedEntry] = useState<Expense | null>(null);
+  const [isRepeatMode, setIsRepeatMode] = useState(false);
   const [isLoading, setIsLoading] = useState(hasIdParam);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -82,6 +84,7 @@ export default function AddExpenseScreen() {
 
   const todayIso = useMemo(getTodayIso, []);
   const yesterdayIso = useMemo(getYesterdayIso, []);
+  const isEditing = isValidEditId && !isRepeatMode;
 
   useEffect(() => {
     if (!hasIdParam) {
@@ -196,7 +199,7 @@ export default function AddExpenseScreen() {
 
     try {
       setIsSubmitting(true);
-      if (isValidEditId && parsedId !== null) {
+      if (isEditing && parsedId !== null) {
         await updateExpense(db, parsedId, input);
       } else {
         await addExpense(db, input);
@@ -208,7 +211,20 @@ export default function AddExpenseScreen() {
       );
       setIsSubmitting(false);
     }
-  }, [amountText, category, dateText, note, type, paymentMode, isValidEditId, parsedId, db]);
+  }, [amountText, category, dateText, note, type, paymentMode, isEditing, parsedId, db]);
+
+  const handleRepeat = useCallback(() => {
+    if (loadedEntry) {
+      setAmountText(paiseToInputString(loadedEntry.amount));
+      setType(loadedEntry.type);
+      setCategory(loadedEntry.category);
+      setNote(loadedEntry.note ?? '');
+      setPaymentMode(loadedEntry.payment_mode);
+    }
+    setDateText(todayIso);
+    setFormError(null);
+    setIsRepeatMode(true);
+  }, [loadedEntry, todayIso]);
 
   const confirmDelete = useCallback(() => {
     if (!isValidEditId || parsedId === null) {
@@ -290,7 +306,11 @@ export default function AddExpenseScreen() {
             <Text style={styles.backButtonText}>Back</Text>
           </Pressable>
           <Text style={styles.headerTitle}>
-            {isValidEditId ? 'Edit Transaction' : 'Add Transaction'}
+            {isEditing
+              ? 'Edit Transaction'
+              : isRepeatMode
+                ? 'Repeat Transaction'
+                : 'Add Transaction'}
           </Text>
           <View style={styles.headerSpacer} />
         </View>
@@ -490,13 +510,24 @@ export default function AddExpenseScreen() {
             <Text style={styles.saveButtonText}>
               {isSubmitting
                 ? 'Saving...'
-                : isValidEditId
+                : isEditing
                   ? 'Update Transaction'
                   : 'Save Transaction'}
             </Text>
           </Pressable>
 
-          {isValidEditId ? (
+          {isEditing ? (
+            <AppButton
+              label="Repeat"
+              variant="secondary"
+              onPress={handleRepeat}
+              disabled={isSubmitting}
+              accessibilityLabel="Repeat transaction with today's date"
+              style={styles.repeatButton}
+            />
+          ) : null}
+
+          {isEditing ? (
             <Pressable
               onPress={confirmDelete}
               disabled={isSubmitting}
@@ -711,6 +742,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  repeatButton: {
+    marginTop: 12,
   },
   deleteButton: {
     marginTop: 12,

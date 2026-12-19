@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { ThemeProvider, useTheme } from '../src/components/ThemeProvider';
 import { DB_NAME, migrate } from '../src/db/client';
+import { runRecurringCatchUp } from '../src/db/recurring';
 import {
   configureNotificationHandler,
   safeRefreshReminders,
@@ -18,6 +19,27 @@ function NotificationBridge() {
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledIdRef = useRef<string | null>(null);
   const appStateRef = useRef<string | null | undefined>(AppState.currentState);
+  const catchUpStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (catchUpStartedRef.current) {
+      return;
+    }
+    catchUpStartedRef.current = true;
+    void (async () => {
+      try {
+        const result = await runRecurringCatchUp(db);
+        if (__DEV__ && result.insertedCount > 0) {
+          console.log(
+            '[Recurring] Generated entries on startup:',
+            result.insertedCount
+          );
+        }
+      } catch (err) {
+        console.warn('[Recurring] Startup catch-up failed', err);
+      }
+    })();
+  }, [db]);
 
   useEffect(() => {
     safeRefreshReminders(db);
@@ -93,6 +115,10 @@ function RootNavigator() {
         <Stack.Screen
           name="person/[id]"
           options={{ headerShown: true, title: 'Ledger' }}
+        />
+        <Stack.Screen
+          name="recurring"
+          options={{ headerShown: true, title: 'Recurring Rules' }}
         />
       </Stack>
     </>
