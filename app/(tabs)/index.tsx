@@ -22,6 +22,7 @@ import {
   Snackbar,
   useTheme,
 } from '../../src/components';
+import { AiQuickAddModal } from '../../src/components/AiQuickAddModal';
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
@@ -235,6 +236,7 @@ export default function HomeScreen() {
   const [pendingUndo, setPendingUndo] = useState<Expense | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [aiQuickAddVisible, setAiQuickAddVisible] = useState(false);
 
   const now = new Date();
   const currentMonth = format(now, 'yyyy-MM');
@@ -384,6 +386,18 @@ export default function HomeScreen() {
     setShowDateFilter(false);
   }, []);
 
+  const handleOpenAiQuickAdd = useCallback(() => {
+    setAiQuickAddVisible(true);
+  }, []);
+
+  const handleCloseAiQuickAdd = useCallback(() => {
+    setAiQuickAddVisible(false);
+  }, []);
+
+  const handleAiQuickAddSaved = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
+
   const handleUndo = useCallback(async () => {
     if (!pendingUndo) {
       return;
@@ -462,6 +476,13 @@ export default function HomeScreen() {
             </View>
           </View>
         </Card>
+
+        <View style={styles.aiAddRow}>
+          <Chip label="AI Add" active onPress={handleOpenAiQuickAdd} />
+          <Text style={styles.aiAddHint} numberOfLines={1}>
+            Describe it, then confirm before saving
+          </Text>
+        </View>
 
         {lentTotals.owedToMe > 0 || lentTotals.owedByMe > 0 ? (
           <Pressable
@@ -588,6 +609,7 @@ export default function HomeScreen() {
       hasDateRange,
       hasActiveFilters,
       handleClearFilters,
+      handleOpenAiQuickAdd,
       startDate,
       endDate,
       dateFilterError,
@@ -674,6 +696,12 @@ export default function HomeScreen() {
       >
         <Text style={styles.fabText}>+</Text>
       </Pressable>
+
+      <AiQuickAddModal
+        visible={aiQuickAddVisible}
+        onRequestClose={handleCloseAiQuickAdd}
+        onSaved={handleAiQuickAddSaved}
+      />
     </ScreenContainer>
   );
 }
@@ -696,6 +724,17 @@ function createStyles(theme: AppTheme) {
     },
     summaryCard: {
       marginBottom: spacing.md,
+    },
+    aiAddRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    aiAddHint: {
+      ...typography.meta,
+      color: colors.textSecondary,
+      flex: 1,
     },
     monthLabel: {
       ...typography.meta,

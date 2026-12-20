@@ -6,6 +6,11 @@ import {
   INCOME_CATEGORIES,
 } from '../constants/categories';
 import { logAiEvent } from '../db/aiLog';
+import {
+  findLocalCategoryCorrection,
+  getRecentCorrections,
+  type CategoryCorrection,
+} from '../db/categoryCorrections';
 import { getSetting, setSetting, SETTING_KEYS } from '../db/settings';
 import { isValidISODate, todayISO } from '../utils/dates';
 import { toPaise } from '../utils/money';
@@ -87,19 +92,29 @@ const rawQuickEntrySchema = z
     path: ['amountRupees'],
   });
 
-function normalizeCategory(
+function matchCategory(
   rawCategory: string | null,
   type: QuickEntryType
-): string {
-  if (!rawCategory || type === 'lent' || type === 'borrowed') {
+): string | null {
+  if (!rawCategory) {
+    return null;
+  }
+  if (type === 'lent' || type === 'borrowed') {
     return 'Other';
   }
   const options: readonly string[] =
     type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const candidate = rawCategory.trim().toLowerCase();
   return (
-    options.find((category) => category.toLowerCase() === candidate) ?? 'Other'
+    options.find((category) => category.toLowerCase() === candidate) ?? null
   );
+}
+
+function normalizeCategory(
+  rawCategory: string | null,
+  type: QuickEntryType
+): string {
+  return matchCategory(rawCategory, type) ?? 'Other';
 }
 
 /**
@@ -125,8 +140,14 @@ export const parsedQuickEntrySchema = rawQuickEntrySchema.transform((value) => {
 
 export type ParsedQuickEntry = z.infer<typeof parsedQuickEntrySchema>;
 
+const parsedQuickEntryResponseSchema = z.object({
+  items: z.array(parsedQuickEntrySchema).min(1),
+});
+
 export interface ParseEntrySuccess {
   ok: true;
+  items: ParsedQuickEntry[];
+  /** First parsed item, retained for existing callers such as Settings. */
   parsed: ParsedQuickEntry;
   logId: number | null;
   latencyMs: number;
@@ -211,30 +232,96 @@ function buildChatCompletionsUrl(baseUrl: string): string {
   return `${normalized}/chat/completions`;
 }
 
-function buildQuickEntrySystemPrompt(): string {
+function buildQuickEntrySystemPrompt(
+  corrections: readonly CategoryCorrection[]
+): string {
   const today = todayISO();
-  return [
-    'You convert one natural-language personal finance entry into strict JSON.',
+  const lines = [
+    'You convert a natural-language personal finance message into strict JSON.',
     `Today's local calendar date is ${today} (YYYY-MM-DD). Resolve relative dates such as today/yesterday against this date.`,
     '',
-    'Return ONLY one valid JSON object with these exact keys and no markdown or extra text:',
+    'The message may contain one or several entries separated by commas, "and", or new lines.',
+    'Return one item per stated entry. Do NOT invent extra entries, and do NOT perform split-bill math or divide a single amount between people. Extract only the amounts, people, and details explicitly stated.',
+    '',
+    'Return ONLY one valid JSON object with this exact shape and no markdown or extra text:',
     '{',
-    '  "type": "expense" | "income" | "lent" | "borrowed",',
-    '  "amountRupees": positive number in Indian rupees (no currency symbol),',
-    '  "category": string,',
-    '  "paymentMode": "cash" | "upi" | "card" | null,',
-    '  "personName": string | null,',
-    `  "date": "YYYY-MM-DD",`,
-    '  "note": string | null',
+    '  "items": [',
+    '    {',
+    '      "type": "expense" | "income" | "lent" | "borrowed",',
+    '      "amountRupees": positive number in Indian rupees (no currency symbol),',
+    '      "category": string,',
+    '      "paymentMode": "cash" | "upi" | "card" | null,',
+    '      "personName": string | null,',
+    `      "date": "YYYY-MM-DD",`,
+    '      "note": string | null',
+    '    }',
+    '  ]',
     '}',
     '',
+    'Always include at least one item. Keep each entry independent; never share or merge amounts, dates, or payment modes between entries.',
     `Expense categories (use exactly one): ${EXPENSE_CATEGORIES.join(', ')}.`,
     `Income categories (use exactly one): ${INCOME_CATEGORIES.join(', ')}.`,
     'Use "expense" for money spent and "income" for money received that is not a loan repayment.',
     'Use "lent" when the user lends money to someone and "borrowed" when the user borrows from someone; include the other person in "personName" and use category "Other".',
     'For non-loan entries set "personName" to null. If no payment mode or note is stated use null. If no date is stated use today\'s date.',
-    'Never invent amounts or people. Keep the note short and faithful to the input.',
-  ].join('\n');
+    'Never invent amounts or people. Keep each note short and faithful to that item.',
+  ];
+
+  if (corrections.length > 0) {
+    lines.push(
+      '',
+      'Saved local category corrections (apply when the item text matches):',
+      ...corrections.map(
+        (correction) => `- ${correction.keyword} -> ${correction.category}`
+      )
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Resolves expense categories against locally learned keyword corrections.
+ * Matching items use the saved category; others keep the model category.
+ */
+async function applyLocalCategoryCorrections(
+  db: SQLiteDatabase,
+  items: ParsedQuickEntry[],
+  inputText: string
+): Promise<ParsedQuickEntry[]> {
+  const resolved: ParsedQuickEntry[] = [];
+
+  for (const item of items) {
+    if (item.type !== 'expense') {
+      resolved.push(item);
+      continue;
+    }
+
+    const lookupText = item.note ?? inputText;
+    if (!lookupText) {
+      resolved.push(item);
+      continue;
+    }
+
+    let localCategory: string | null = null;
+    try {
+      localCategory = await findLocalCategoryCorrection(db, lookupText);
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('[AI] Failed to read category corrections', err);
+      }
+    }
+
+    const normalizedLocal = localCategory
+      ? matchCategory(localCategory, 'expense')
+      : null;
+
+    resolved.push(
+      normalizedLocal ? { ...item, category: normalizedLocal } : item
+    );
+  }
+
+  return resolved;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -372,6 +459,15 @@ export async function parseNaturalLanguageEntry(
     }
     const url = buildChatCompletionsUrl(config.baseUrl);
 
+    let recentCorrections: CategoryCorrection[] = [];
+    try {
+      recentCorrections = await getRecentCorrections(db, 12);
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('[AI] Failed to read recent category corrections', err);
+      }
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(
       () => controller.abort(),
@@ -388,11 +484,10 @@ export async function parseNaturalLanguageEntry(
         },
         body: JSON.stringify({
           model: config.model,
-          temperature: 0,
           messages: [
             {
               role: 'system',
-              content: buildQuickEntrySystemPrompt(),
+              content: buildQuickEntrySystemPrompt(recentCorrections),
             },
             {
               role: 'user',
@@ -441,7 +536,7 @@ export async function parseNaturalLanguageEntry(
       throw new Error('AI response was not valid JSON.');
     }
 
-    const validation = parsedQuickEntrySchema.safeParse(parsedJson);
+    const validation = parsedQuickEntryResponseSchema.safeParse(parsedJson);
     if (!validation.success) {
       const issue = validation.error.issues[0];
       const location = issue?.path.length ? issue.path.join('.') : 'response';
@@ -450,20 +545,29 @@ export async function parseNaturalLanguageEntry(
       );
     }
 
-    const parsed = validation.data;
+    const items = await applyLocalCategoryCorrections(
+      db,
+      validation.data.items,
+      inputText
+    );
+    const parsed = items[0];
+    if (!parsed) {
+      throw new Error('AI response contained no entries.');
+    }
+
     const latencyMs = Date.now() - startedAt;
     const logId = await safeLogAiEvent(db, {
       feature: 'parse_entry',
       input_text: inputText,
       raw_output: rawOutput,
-      parsed_json: JSON.stringify(parsed),
+      parsed_json: JSON.stringify(items),
       accepted: true,
       edited: false,
       latency_ms: latencyMs,
       error: null,
     });
 
-    return { ok: true, parsed, logId, latencyMs };
+    return { ok: true, items, parsed, logId, latencyMs };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
     const errorMessage =
