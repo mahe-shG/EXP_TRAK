@@ -28,6 +28,7 @@ import {
   useTheme,
   type AmountTone,
 } from '../../src/components';
+import { AskLedgerModal } from '../../src/components/AskLedgerModal';
 import { EXPENSE_CATEGORIES } from '../../src/constants/categories';
 import type { AppTheme, ThemeColors } from '../../src/constants/theme';
 import { deleteBudget, listBudgets, upsertBudget } from '../../src/db/budgets';
@@ -148,6 +149,7 @@ export default function SummaryScreen() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const [budgetSheetVisible, setBudgetSheetVisible] = useState(false);
+  const [askLedgerVisible, setAskLedgerVisible] = useState(false);
   const [budgetEditCategory, setBudgetEditCategory] = useState<string | null>(
     null
   );
@@ -216,6 +218,14 @@ export default function SummaryScreen() {
 
   const handleRetry = useCallback(() => {
     setReloadKey((key) => key + 1);
+  }, []);
+
+  const handleOpenAskLedger = useCallback(() => {
+    setAskLedgerVisible(true);
+  }, []);
+
+  const handleCloseAskLedger = useCallback(() => {
+    setAskLedgerVisible(false);
   }, []);
 
   const openNewBudgetSheet = useCallback(() => {
@@ -485,6 +495,15 @@ export default function SummaryScreen() {
           >
             <Text style={styles.navButtonText}>›</Text>
           </Pressable>
+        </View>
+
+        <View style={styles.askLedgerRow}>
+          <AppButton
+            label="Ask Ledger"
+            variant="secondary"
+            onPress={handleOpenAskLedger}
+            accessibilityLabel="Ask My Ledger"
+          />
         </View>
 
         {error ? (
@@ -813,6 +832,11 @@ export default function SummaryScreen() {
         )}
       </ScrollView>
 
+      <AskLedgerModal
+        visible={askLedgerVisible}
+        onRequestClose={handleCloseAskLedger}
+      />
+
       <Modal
         visible={budgetSheetVisible}
         transparent
@@ -993,6 +1017,12 @@ function createStyles(theme: AppTheme) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
+    },
+    askLedgerRow: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      marginTop: -spacing.sm,
+      marginBottom: spacing.lg,
     },
     monthLabel: {
       ...typography.title,

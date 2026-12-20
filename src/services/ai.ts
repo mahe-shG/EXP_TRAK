@@ -5,12 +5,13 @@ import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
 } from '../constants/categories';
-import { logAiEvent } from '../db/aiLog';
+import { logAiEvent, type AiLogEntry } from '../db/aiLog';
 import {
   findLocalCategoryCorrection,
   getRecentCorrections,
   type CategoryCorrection,
 } from '../db/categoryCorrections';
+import { LedgerQuerySpec } from '../db/ledgerQuery';
 import { getSetting, setSetting, SETTING_KEYS } from '../db/settings';
 import { isValidISODate, todayISO } from '../utils/dates';
 import { toPaise } from '../utils/money';
@@ -159,6 +160,23 @@ export interface ParseEntryFailure {
 }
 
 export type ParseEntryResult = ParseEntrySuccess | ParseEntryFailure;
+
+export interface ParseLedgerSuccess {
+  ok: true;
+  spec: z.infer<typeof LedgerQuerySpec>;
+  latencyMs: number;
+}
+
+export interface ParseLedgerFailure {
+  ok: false;
+  error: string;
+}
+
+export type ParseLedgerResult = ParseLedgerSuccess | ParseLedgerFailure;
+
+// `ai_log` feature 'ask_ledger' is intentionally typed here instead of widening
+// the shared union in `src/db/aiLog.ts` (out of Phase 9 file scope).
+const ASK_LEDGER_FEATURE = 'ask_ledger' as unknown as AiLogEntry['feature'];
 
 export async function getApiKey(): Promise<string | null> {
   try {
@@ -322,6 +340,38 @@ async function applyLocalCategoryCorrections(
   }
 
   return resolved;
+}
+
+function buildLedgerQuerySystemPrompt(): string {
+  const today = todayISO();
+  return [
+    'You convert a natural-language question about a personal finance ledger into ONE strict JSON query spec.',
+    `Today's local calendar date is ${today} (YYYY-MM-DD). Resolve all relative dates against this date.`,
+    '',
+    'Return ONLY one valid JSON object with exactly these keys and no markdown or extra text:',
+    '{',
+    '  "target": "expenses" | "lends",',
+    '  "type": "expense" | "income" | "all" | "lent" | "borrowed" (optional),',
+    '  "category": string | null,',
+    '  "paymentMode": "cash" | "upi" | "card" | null,',
+    '  "startDate": "YYYY-MM-DD",',
+    '  "endDate": "YYYY-MM-DD",',
+    '  "groupBy": "none" | "category" | "month" | "payment_mode" | "person",',
+    '  "searchKeyword": string | null',
+    '}',
+    '',
+    'Rules:',
+    '- Strict ledger separation: target "expenses" handles ONLY expense/income records; target "lends" handles ONLY lent/borrowed records. Never combine them.',
+    '- For target "expenses": type is "expense", "income", or "all" ("spend"/"spent" means "expense"); groupBy is "none", "category", "month", or "payment_mode"; category must be one listed below or null; paymentMode is "cash", "upi", "card", or null.',
+    '- For target "lends": type is "lent", "borrowed", or "all"; groupBy is "none", "month", or "person"; category and paymentMode must be null; "who owes me" -> type "lent"; "who do I owe" -> type "borrowed".',
+    `Expense categories: ${EXPENSE_CATEGORIES.join(', ')}.`,
+    `Income categories: ${INCOME_CATEGORIES.join(', ')}.`,
+    'Set category to null unless the question explicitly names or clearly maps to one exact category above.',
+    '- Dates are inclusive local calendar dates in YYYY-MM-DD. "this month" = first day through last day of the current calendar month containing today. "last 30 days" = today minus 29 days through today. "last 7 days" = today minus 6 days through today. "yesterday" = the day before today. "all time" = "1970-01-01" through today. Never output startDate after endDate.',
+    '- Use groupBy "category" for category breakdowns / top categories, "month" for monthly trends, "payment_mode" for spend by payment mode, "person" for per-person lend totals, and "none" for a single total.',
+    '- searchKeyword is a literal text filter on notes (and person names for lends) or null. Do not include numbers or SQL in it.',
+    '- Output JSON only. The app validates and runs parameterized SQLite; never compute the totals yourself.',
+  ].join('\n');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -590,6 +640,151 @@ export async function parseNaturalLanguageEntry(
  * Sends a tiny known prompt through the full parse/validate/log pipeline to
  * verify the saved API key, base URL, and model.
  */
+/**
+ * Turns a natural-language ledger question into a validated `LedgerQuerySpec`
+ * via the configured OpenAI-compatible chat completions endpoint. The LLM is
+ * never asked to compute totals; logging uses `feature: 'ask_ledger'`.
+ */
+export async function parseLedgerQuestion(
+  db: SQLiteDatabase,
+  question: string
+): Promise<ParseLedgerResult> {
+  const inputText = question.trim();
+  const startedAt = Date.now();
+  let rawOutput: string | null = null;
+
+  if (!inputText) {
+    await safeLogAiEvent(db, {
+      feature: ASK_LEDGER_FEATURE,
+      input_text: question,
+      latency_ms: 0,
+      error: 'Enter a question about your ledger.',
+    });
+    return { ok: false, error: 'Enter a question about your ledger.' };
+  }
+
+  try {
+    const apiKey = await getApiKey();
+    if (!apiKey) {
+      throw new Error('No API key saved. Add one in Settings.');
+    }
+
+    const config = await getAiConfig(db);
+    if (!config.model) {
+      throw new Error('No AI model configured. Add one in Settings.');
+    }
+    const url = buildChatCompletionsUrl(config.baseUrl);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      AI_REQUEST_TIMEOUT_MS
+    );
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            {
+              role: 'system',
+              content: buildLedgerQuerySystemPrompt(),
+            },
+            {
+              role: 'user',
+              content: inputText,
+            },
+          ],
+        }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new Error(
+          `Request timed out after ${Math.round(AI_REQUEST_TIMEOUT_MS / 1000)}s.`
+        );
+      }
+      throw new Error(
+        'Network request failed. Check the base URL and your connection.'
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!response.ok) {
+      const detail = await readErrorMessage(response);
+      throw new Error(`AI request failed (${response.status}): ${detail}`);
+    }
+
+    const responseText = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(responseText);
+    } catch {
+      throw new Error('AI provider returned a non-JSON response.');
+    }
+
+    rawOutput = extractAssistantContent(payload);
+    if (!rawOutput) {
+      throw new Error('AI provider returned an empty response.');
+    }
+
+    const jsonCandidate = extractJsonObject(rawOutput);
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(jsonCandidate);
+    } catch {
+      throw new Error('AI response was not valid JSON.');
+    }
+
+    const validation = LedgerQuerySpec.safeParse(parsedJson);
+    if (!validation.success) {
+      const issue = validation.error.issues[0];
+      const location = issue?.path.length ? issue.path.join('.') : 'response';
+      throw new Error(
+        `AI response did not match ledger query schema: ${location}${issue ? ` (${issue.message})` : ''}`
+      );
+    }
+
+    const latencyMs = Date.now() - startedAt;
+    await safeLogAiEvent(db, {
+      feature: ASK_LEDGER_FEATURE,
+      input_text: inputText,
+      raw_output: rawOutput,
+      parsed_json: JSON.stringify(validation.data),
+      accepted: true,
+      edited: false,
+      latency_ms: latencyMs,
+      error: null,
+    });
+
+    return { ok: true, spec: validation.data, latencyMs };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const errorMessage =
+      err instanceof Error
+        ? err.message
+        : 'Could not understand the ledger question.';
+    await safeLogAiEvent(db, {
+      feature: ASK_LEDGER_FEATURE,
+      input_text: inputText,
+      raw_output: rawOutput,
+      parsed_json: null,
+      accepted: false,
+      edited: false,
+      latency_ms: latencyMs,
+      error: errorMessage,
+    });
+    return { ok: false, error: errorMessage };
+  }
+}
+
 export async function testAiConnection(
   db: SQLiteDatabase
 ): Promise<ParseEntryResult> {
