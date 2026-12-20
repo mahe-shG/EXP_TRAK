@@ -1,4 +1,5 @@
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+import { Check, Sparkles } from 'lucide-react-native';
 import {
   useCallback,
   useEffect,
@@ -621,13 +622,16 @@ export function AiQuickAddModal({
             styles.sheet,
             {
               backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
+              borderColor: theme.colors.borderHairline,
               paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
             },
           ]}
         >
           <View
-            style={[styles.sheetHandle, { backgroundColor: theme.colors.border }]}
+            style={[
+              styles.sheetHandle,
+              { backgroundColor: theme.colors.borderHairline },
+            ]}
           />
           <ScrollView
             style={styles.sheetScroll}
@@ -635,7 +639,14 @@ export function AiQuickAddModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.sheetTitle}>AI Quick Add</Text>
+            <View style={styles.titleRow}>
+              <Sparkles
+                size={20}
+                color={theme.colors.accent}
+                strokeWidth={1.9}
+              />
+              <Text style={styles.sheetTitle}>AI Quick Add</Text>
+            </View>
             <Text style={styles.stepLabel}>
               {items
                 ? `Step 2 of 2 · Review ${items.length} ${items.length === 1 ? 'entry' : 'entries'}`
@@ -682,6 +693,7 @@ export function AiQuickAddModal({
                   />
                   <AppButton
                     label="Parse"
+                    variant="ai"
                     onPress={handleParse}
                     loading={isParsing}
                     disabled={isParsing || isSaving}
@@ -741,14 +753,11 @@ export function AiQuickAddModal({
                               ]}
                             >
                               {item.selected ? (
-                                <Text
-                                  style={[
-                                    styles.checkboxMark,
-                                    { color: theme.colors.onAccent },
-                                  ]}
-                                >
-                                  ✓
-                                </Text>
+                                <Check
+                                  size={16}
+                                  color={theme.colors.onAccent}
+                                  strokeWidth={2.8}
+                                />
                               ) : null}
                             </View>
                           </Pressable>
@@ -912,6 +921,7 @@ export function AiQuickAddModal({
                   />
                   <AppButton
                     label={`Confirm & Save (${selectedCount})`}
+                    variant="ai"
                     onPress={handleConfirm}
                     loading={isSaving}
                     disabled={isSaving || selectedCount === 0}
@@ -937,15 +947,20 @@ function createStyles(theme: AppTheme) {
     },
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
-      borderTopLeftRadius: radii.card,
-      borderTopRightRadius: radii.card,
-      borderTopWidth: 1,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderTopWidth: StyleSheet.hairlineWidth,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
       maxHeight: '88%',
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
     },
     sheetScroll: {
       flexShrink: 1,
@@ -1032,8 +1047,8 @@ function createStyles(theme: AppTheme) {
     checkbox: {
       width: 26,
       height: 26,
-      borderRadius: 6,
-      borderWidth: 2,
+      borderRadius: 8,
+      borderWidth: 1.8,
       alignItems: 'center',
       justifyContent: 'center',
     },

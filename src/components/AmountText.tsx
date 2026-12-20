@@ -5,16 +5,11 @@ import { useTheme } from './ThemeProvider';
 export type AmountTone = 'neutral' | 'income' | 'expense' | 'danger' | 'warning';
 
 export interface AmountTextProps {
-  /** Amount in integer paise. */
   paise: number;
   tone?: AmountTone;
-  /** Prefix with `+`/`-` so colour is never the only signal. */
   signed?: boolean;
-  /** Use compact Indian units (₹1.2K, ₹1.5L) instead of full rupees. */
   compact?: boolean;
-  /** Render `₹••••` while the global privacy mask is on. Defaults to `true`. */
   respectMask?: boolean;
-  /** Fit on one line, shrinking font with tight tracking for hero numbers. */
   fit?: boolean;
   style?: StyleProp<TextStyle>;
   accessibilityLabel?: string;

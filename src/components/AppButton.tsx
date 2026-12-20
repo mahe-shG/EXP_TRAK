@@ -1,10 +1,12 @@
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
   Text,
+  View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -15,11 +17,16 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { layout, motion, radii } from '../constants/theme';
-import { useTheme } from './ThemeProvider';
+import { useAppTheme } from './ThemeProvider';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export type AppButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost';
+export type AppButtonVariant =
+  | 'primary'
+  | 'ai'
+  | 'secondary'
+  | 'destructive'
+  | 'ghost';
 
 export interface AppButtonProps {
   label: string;
@@ -40,7 +47,7 @@ export function AppButton({
   style,
   accessibilityLabel,
 }: AppButtonProps) {
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
   const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const isDisabled = disabled || loading;
@@ -49,25 +56,29 @@ export function AppButton({
     transform: [{ scale: scale.value }],
   }));
 
+  const isGradient = variant === 'primary' || variant === 'ai';
+  const gradientColors =
+    variant === 'ai'
+      ? theme.gradients.aiSignature
+      : theme.gradients.primaryCta;
+
   const backgroundColor =
-    variant === 'primary'
-      ? theme.colors.accent
-      : variant === 'destructive'
-        ? theme.colors.danger
-        : variant === 'secondary'
-          ? theme.colors.surfaceElevated
-          : 'transparent';
+    variant === 'destructive'
+      ? theme.colors.danger
+      : variant === 'secondary'
+        ? theme.colors.surfaceElevated
+        : 'transparent';
 
   const borderColor =
     variant === 'secondary'
-      ? theme.colors.borderHairline
-      : variant === 'destructive' || variant === 'primary'
-        ? backgroundColor
+      ? theme.colors.border
+      : variant === 'destructive'
+        ? theme.colors.danger
         : 'transparent';
 
   const textColor =
-    variant === 'primary' || variant === 'destructive'
-      ? theme.colors.onAccent
+    variant === 'primary' || variant === 'ai' || variant === 'destructive'
+      ? '#FFFFFF'
       : variant === 'ghost'
         ? theme.colors.accent
         : theme.colors.textPrimary;
@@ -75,11 +86,25 @@ export function AppButton({
   const handlePress = () => {
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
-        // Ignore on devices/simulators without haptic feedback.
+        // Ignore on devices without haptics.
       });
     }
     onPress();
   };
+
+  const innerContent = loading ? (
+    <ActivityIndicator size="small" color={textColor} />
+  ) : (
+    <Text
+      style={[
+        theme.typography.body,
+        styles.label,
+        { fontFamily: theme.fonts.semiBold, color: textColor },
+      ]}
+    >
+      {label}
+    </Text>
+  );
 
   return (
     <AnimatedPressable
@@ -103,27 +128,23 @@ export function AppButton({
         {
           backgroundColor,
           borderColor,
-          borderWidth: variant === 'secondary' ? StyleSheet.hairlineWidth : 0,
+          borderWidth: variant === 'secondary' ? 1 : 0,
           borderRadius: radii.control,
-          opacity: isDisabled ? 0.5 : 1,
+          opacity: isDisabled ? 0.45 : 1,
         },
         animatedStyle,
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
-      ) : (
-        <Text
-          style={[
-            theme.typography.body,
-            styles.label,
-            { fontFamily: theme.fonts.semiBold, color: textColor },
-          ]}
-        >
-          {label}
-        </Text>
-      )}
+      {isGradient ? (
+        <LinearGradient
+          colors={gradientColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[StyleSheet.absoluteFill, styles.gradientFill]}
+        />
+      ) : null}
+      <View style={styles.contentRow}>{innerContent}</View>
     </AnimatedPressable>
   );
 }
@@ -131,7 +152,15 @@ export function AppButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: layout.minTouchTarget,
-    paddingHorizontal: 20,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gradientFill: {
+    borderRadius: radii.control,
+  },
+  contentRow: {
+    paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

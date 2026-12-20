@@ -1,176 +1,275 @@
-import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { Tabs } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, Tabs } from 'expo-router';
 import {
   ArrowLeftRight,
   Home,
   PieChart,
   Settings,
+  Sparkles,
   type LucideIcon,
 } from 'lucide-react-native';
-import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../../src/components/ThemeProvider';
+import { useCallback, useState, type ComponentProps } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { AiQuickAddModal } from '../../src/components/AiQuickAddModal';
+import { useAppTheme } from '../../src/components/ThemeProvider';
 import { layout, radii } from '../../src/constants/theme';
 
-const TAB_BAR_HEIGHT = 64;
-const TAB_HORIZONTAL_MARGIN = 16;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-function renderTabIcon(Icon: LucideIcon) {
-  return function TabIcon({
-    color,
-    focused,
-  }: {
-    color: ColorValue;
-    focused: boolean;
-  }) {
-    const { theme } = useTheme();
-    const iconColor =
-      typeof color === 'string'
-        ? color
-        : focused
-          ? theme.colors.accent
-          : theme.colors.textSecondary;
-    return (
-      <View
-        style={[
-          styles.iconPill,
-          focused && { backgroundColor: theme.colors.tabActivePill },
-        ]}
-      >
-        <Icon size={20} color={iconColor} strokeWidth={focused ? 2.1 : 1.75} />
-      </View>
-    );
-  };
-}
+const TAB_CONFIG: Record<string, { label: string; Icon: LucideIcon }> = {
+  index: { label: 'Home', Icon: Home },
+  lent: { label: 'Lent', Icon: ArrowLeftRight },
+  summary: { label: 'Summary', Icon: PieChart },
+  settings: { label: 'Settings', Icon: Settings },
+};
 
-function triggerTabHaptic(): void {
+const LEFT_ROUTES = ['index', 'lent'];
+const RIGHT_ROUTES = ['summary', 'settings'];
+
+function lightHaptic(): void {
   if (Platform.OS === 'web') {
     return;
   }
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
-    // Ignore on devices/simulators without haptic feedback.
+    // Ignore on devices without haptics.
   });
 }
 
-export default function TabsLayout() {
-  const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
+type TabBarRenderProps = Parameters<
+  NonNullable<ComponentProps<typeof Tabs>['tabBar']>
+>[0];
 
-  const bottomOffset = Math.max(insets.bottom, 10);
+function AuroraTabBar({
+  state,
+  emitter,
+  navigateToTab,
+  insets,
+  onAiPress,
+}: TabBarRenderProps & { onAiPress: () => void }) {
+  const { theme } = useAppTheme();
+  const reducedMotion = useReducedMotion();
+  const aiScale = useSharedValue(1);
+
+  const aiAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: aiScale.value }],
+  }));
+
+  const bottomPadding = Math.max(insets.bottom, 8);
+
+  const renderTab = (routeName: string) => {
+    const routeIndex = state.routes.findIndex((r) => r.name === routeName);
+    if (routeIndex === -1) return null;
+    const route = state.routes[routeIndex];
+    const isFocused = state.index === routeIndex;
+    const config = TAB_CONFIG[routeName];
+    if (!config) return null;
+    const { label, Icon } = config;
+    const color = isFocused ? theme.colors.accent : theme.colors.textMuted;
+
+    const onPress = () => {
+      lightHaptic();
+      const event = emitter.emit({
+        type: 'tabPress',
+        target: route.key,
+        canPreventDefault: true,
+      });
+      if (!isFocused && !event.defaultPrevented) {
+        navigateToTab(route.key);
+      }
+    };
+
+    return (
+      <Pressable
+        key={route.key}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isFocused }}
+        accessibilityLabel={label}
+        style={styles.tabItem}
+      >
+        <Icon size={20} color={color} strokeWidth={isFocused ? 2.2 : 1.7} />
+        <Text
+          style={[
+            styles.tabLabel,
+            {
+              fontFamily: isFocused
+                ? theme.fonts.bold
+                : theme.fonts.medium,
+              color: isFocused
+                ? theme.colors.textPrimary
+                : theme.colors.textMuted,
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+        <View
+          style={[
+            styles.activeDot,
+            {
+              backgroundColor: isFocused ? theme.colors.accent : 'transparent',
+            },
+          ]}
+        />
+      </Pressable>
+    );
+  };
 
   return (
-    <Tabs
-      screenListeners={{
-        tabPress: () => {
-          triggerTabHaptic();
+    <View
+      style={[
+        styles.barOuter,
+        {
+          backgroundColor: theme.colors.tabBarBg,
+          borderTopColor: theme.colors.border,
+          paddingBottom: bottomPadding,
         },
-      }}
-      screenOptions={{
-        animation: 'none',
-        headerStyle: { backgroundColor: theme.colors.bg },
-        headerTintColor: theme.colors.textPrimary,
-        headerTitleStyle: {
-          fontFamily: theme.fonts.bold,
-          color: theme.colors.textPrimary,
-          fontSize: 20,
-        },
-        headerShadowVisible: false,
-        tabBarActiveTintColor: theme.colors.accent,
-        tabBarInactiveTintColor: theme.colors.textSecondary,
-        tabBarBackground: () =>
-          Platform.OS === 'web' ? (
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                styles.tabBarBgBase,
-                { backgroundColor: theme.colors.tabBarBg },
-              ]}
-            />
-          ) : (
-            <View style={[StyleSheet.absoluteFill, styles.tabBarBgBase]}>
-              <BlurView
-                intensity={theme.isDark ? 36 : 48}
-                tint={theme.isDark ? 'dark' : 'light'}
-                style={StyleSheet.absoluteFill}
-              />
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: theme.colors.tabBarBg },
-                ]}
-              />
-            </View>
-          ),
-        tabBarStyle: {
-          position: 'absolute',
-          left: TAB_HORIZONTAL_MARGIN,
-          right: TAB_HORIZONTAL_MARGIN,
-          bottom: bottomOffset,
-          height: TAB_BAR_HEIGHT,
-          borderRadius: radii.card,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.colors.borderHairline,
-          borderTopColor: theme.colors.borderHairline,
-          backgroundColor: 'transparent',
-          paddingTop: 6,
-          paddingBottom: 6,
-          elevation: 0,
-        },
-        tabBarLabelStyle: {
-          fontFamily: theme.fonts.semiBold,
-          fontSize: 11,
-          marginTop: 2,
-        },
-        tabBarItemStyle: {
-          minHeight: layout.minTouchTarget,
-          justifyContent: 'center',
-          alignItems: 'center',
-        },
-      }}
+      ]}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: renderTabIcon(Home),
+      <View style={styles.barRow}>
+        <View style={styles.sideGroup}>{LEFT_ROUTES.map(renderTab)}</View>
+
+        <View style={styles.centerSlot}>
+          <AnimatedPressable
+            onPress={() => {
+              lightHaptic();
+              onAiPress();
+            }}
+            onPressIn={() => {
+              if (!reducedMotion) {
+                aiScale.value = withSpring(0.9, theme.motion.springPress);
+              }
+            }}
+            onPressOut={() => {
+              if (!reducedMotion) {
+                aiScale.value = withSpring(1, theme.motion.springPress);
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="AI Quick Add"
+            style={[styles.aiButtonWrap, aiAnimatedStyle]}
+          >
+            <LinearGradient
+              colors={theme.gradients.aiSignature}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.aiButton}
+            >
+              <Sparkles size={22} color="#FFFFFF" strokeWidth={2.1} />
+            </LinearGradient>
+          </AnimatedPressable>
+        </View>
+
+        <View style={styles.sideGroup}>{RIGHT_ROUTES.map(renderTab)}</View>
+      </View>
+    </View>
+  );
+}
+
+export default function TabsLayout() {
+  const { theme } = useAppTheme();
+  const [aiVisible, setAiVisible] = useState(false);
+
+  const handleSaved = useCallback(() => {
+    setAiVisible(false);
+    router.navigate('/(tabs)');
+  }, []);
+
+  return (
+    <>
+      <Tabs
+        tabBar={(props) => (
+          <AuroraTabBar {...props} onAiPress={() => setAiVisible(true)} />
+        )}
+        screenOptions={{
+          animation: 'none',
+          headerStyle: { backgroundColor: theme.colors.bg },
+          headerTintColor: theme.colors.textPrimary,
+          headerTitleStyle: {
+            fontFamily: theme.fonts.bold,
+            color: theme.colors.textPrimary,
+            fontSize: 18,
+            letterSpacing: -0.3,
+          },
+          headerShadowVisible: false,
         }}
+      >
+        <Tabs.Screen
+          name="index"
+          options={{ title: 'Home', headerShown: false }}
+        />
+        <Tabs.Screen name="lent" options={{ title: 'Lent' }} />
+        <Tabs.Screen name="summary" options={{ title: 'Summary' }} />
+        <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
+      </Tabs>
+
+      <AiQuickAddModal
+        visible={aiVisible}
+        onRequestClose={() => setAiVisible(false)}
+        onSaved={handleSaved}
       />
-      <Tabs.Screen
-        name="lent"
-        options={{
-          title: 'Lent',
-          tabBarIcon: renderTabIcon(ArrowLeftRight),
-        }}
-      />
-      <Tabs.Screen
-        name="summary"
-        options={{
-          title: 'Summary',
-          tabBarIcon: renderTabIcon(PieChart),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: renderTabIcon(Settings),
-        }}
-      />
-    </Tabs>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  tabBarBgBase: {
-    borderRadius: radii.card,
-    overflow: 'hidden',
+  barOuter: {
+    borderTopWidth: 1,
+    paddingTop: 6,
   },
-  iconPill: {
-    width: 44,
-    height: 30,
+  barRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 56,
+  },
+  sideGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  tabItem: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  tabLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  activeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 1,
+  },
+  centerSlot: {
+    width: 68,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiButtonWrap: {
+    marginTop: -22,
     borderRadius: radii.pill,
+    shadowColor: '#6366F1',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.42,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  aiButton: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
   },

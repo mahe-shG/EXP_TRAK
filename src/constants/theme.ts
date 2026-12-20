@@ -1,65 +1,119 @@
 import type { TextStyle } from 'react-native';
 
-/** User-selected theme preference. `system` follows the OS light/dark setting. */
-export type ThemeMode = 'system' | 'light' | 'dark';
+/** User-selected theme preference. Default is `'dark'`. */
+export type ThemeMode = 'dark' | 'light' | 'system';
 
-/** Locked colour tokens. Every screen/component must read colours from here. */
+export type GradientPair = readonly [string, string];
+export type GradientTriple = readonly [string, string, string];
+
+export interface ThemeGradients {
+  heroCard: GradientTriple;
+  aiSignature: GradientTriple;
+  income: GradientPair;
+  expense: GradientPair;
+  warning: GradientPair;
+  primaryCta: GradientPair;
+}
+
+/** Midnight Aurora (Dark) & Pearl (Light) surface and semantic tokens. */
 export interface ThemeColors {
   bg: string;
   surface: string;
   surfaceElevated: string;
-  borderHairline: string;
-  /** Alias of `borderHairline` kept for existing screens. */
   border: string;
+  borderHairline: string;
+  heroBorder: string;
   textPrimary: string;
   textSecondary: string;
+  textMuted: string;
   accent: string;
+  onAccent: string;
   income: string;
   expense: string;
   warning: string;
   danger: string;
   info: string;
-  onAccent: string;
   tabBarBg: string;
   tabActivePill: string;
+  chartRamp: readonly string[];
 }
 
-export const lightColors: ThemeColors = {
-  bg: '#F5F7FA',
-  surface: '#FFFFFF',
-  surfaceElevated: '#EEF1F5',
-  borderHairline: 'rgba(15, 23, 42, 0.08)',
-  border: 'rgba(15, 23, 42, 0.08)',
-  textPrimary: '#0F172A',
-  textSecondary: '#64748B',
-  accent: '#059669',
-  income: '#059669',
-  expense: '#E11D48',
-  warning: '#D97706',
-  danger: '#E11D48',
-  info: '#0284C7',
-  onAccent: '#FFFFFF',
-  tabBarBg: 'rgba(255, 255, 255, 0.92)',
-  tabActivePill: 'rgba(5, 150, 105, 0.14)',
-};
-
 export const darkColors: ThemeColors = {
-  bg: '#0A0B0E',
-  surface: '#12141A',
-  surfaceElevated: '#1A1D26',
-  borderHairline: 'rgba(255, 255, 255, 0.08)',
-  border: 'rgba(255, 255, 255, 0.08)',
-  textPrimary: '#F4F5F7',
+  bg: '#07070B',
+  surface: '#0F1017',
+  surfaceElevated: '#171824',
+  border: '#232536',
+  borderHairline: '#232536',
+  heroBorder: 'rgba(99, 102, 241, 0.28)',
+  textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
-  accent: '#10B981',
+  textMuted: '#64748B',
+  accent: '#6366F1',
+  onAccent: '#FFFFFF',
   income: '#10B981',
   expense: '#F43F5E',
   warning: '#F59E0B',
   danger: '#F43F5E',
-  info: '#38BDF8',
-  onAccent: '#042F2E',
-  tabBarBg: 'rgba(18, 20, 26, 0.90)',
-  tabActivePill: 'rgba(16, 185, 129, 0.16)',
+  info: '#06B6D4',
+  tabBarBg: '#0B0C13',
+  tabActivePill: 'rgba(99, 102, 241, 0.16)',
+  chartRamp: [
+    '#6366F1',
+    '#8B5CF6',
+    '#06B6D4',
+    '#10B981',
+    '#F59E0B',
+    '#F43F5E',
+    '#64748B',
+  ],
+};
+
+export const lightColors: ThemeColors = {
+  bg: '#F6F7FB',
+  surface: '#FFFFFF',
+  surfaceElevated: '#EEF0F6',
+  border: '#E2E5F0',
+  borderHairline: '#E2E5F0',
+  heroBorder: '#CBD5E1',
+  textPrimary: '#0F172A',
+  textSecondary: '#64748B',
+  textMuted: '#94A3B8',
+  accent: '#4F46E5',
+  onAccent: '#FFFFFF',
+  income: '#059669',
+  expense: '#E11D48',
+  warning: '#D97706',
+  danger: '#E11D48',
+  info: '#0891B2',
+  tabBarBg: '#FFFFFF',
+  tabActivePill: 'rgba(79, 70, 229, 0.10)',
+  chartRamp: [
+    '#4F46E5',
+    '#7C3AED',
+    '#0891B2',
+    '#059669',
+    '#D97706',
+    '#E11D48',
+    '#64748B',
+  ],
+};
+
+export const darkGradients: ThemeGradients = {
+  heroCard: ['#14162B', '#0F1C2E', '#0B1220'],
+  aiSignature: ['#8B5CF6', '#6366F1', '#06B6D4'],
+  income: ['#10B981', '#06B6D4'],
+  expense: ['#F43F5E', '#FB923C'],
+  warning: ['#F59E0B', '#FB923C'],
+  primaryCta: ['#6366F1', '#8B5CF6'],
+};
+
+export const lightGradients: ThemeGradients = {
+  heroCard: ['#FFFFFF', '#F0F4FF', '#ECFEFF'],
+  aiSignature: ['#8B5CF6', '#6366F1', '#06B6D4'],
+  income: ['#10B981', '#06B6D4'],
+  expense: ['#F43F5E', '#FB923C'],
+  warning: ['#F59E0B', '#FB923C'],
+  primaryCta: ['#4F46E5', '#7C3AED'],
 };
 
 export const fonts = {
@@ -79,14 +133,14 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  card: 20,
-  control: 14,
+  card: 16,
+  control: 12,
   pill: 999,
 } as const;
 
 export const layout = {
   screenPadding: 16,
-  bottomListPadding: 112,
+  bottomListPadding: 108,
   minTouchTarget: 48,
   fabSize: 56,
 } as const;
@@ -94,17 +148,17 @@ export const layout = {
 export const motion = {
   durationFast: 120,
   durationBase: 220,
-  durationSlow: 360,
+  durationSlow: 300,
   pressScaleCard: 0.985,
   pressScaleButton: 0.97,
   springPress: {
-    damping: 18,
-    stiffness: 380,
+    damping: 20,
+    stiffness: 420,
     mass: 0.7,
   },
   springSnappy: {
-    damping: 22,
-    stiffness: 320,
+    damping: 24,
+    stiffness: 360,
     mass: 0.8,
   },
 } as const;
@@ -122,9 +176,9 @@ export type TypographyToken =
 export const typography: Record<TypographyToken, TextStyle> = {
   hero: {
     fontFamily: fonts.bold,
-    fontSize: 34,
-    lineHeight: 40,
-    letterSpacing: -0.9,
+    fontSize: 36,
+    lineHeight: 42,
+    letterSpacing: -0.8,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
@@ -137,9 +191,9 @@ export const typography: Record<TypographyToken, TextStyle> = {
   },
   sectionLabel: {
     fontFamily: fonts.semiBold,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.6,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 1.1,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
@@ -153,7 +207,7 @@ export const typography: Record<TypographyToken, TextStyle> = {
   body: {
     fontFamily: fonts.medium,
     fontSize: 15,
-    lineHeight: 21,
+    lineHeight: 20,
     fontWeight: '500',
   },
   meta: {
@@ -173,10 +227,10 @@ export const typography: Record<TypographyToken, TextStyle> = {
   },
 };
 
-/** Fully resolved theme handed to screens through `useTheme()`. */
 export interface AppTheme {
   isDark: boolean;
   colors: ThemeColors;
+  gradients: ThemeGradients;
   fonts: typeof fonts;
   spacing: typeof spacing;
   radii: typeof radii;
@@ -189,6 +243,7 @@ export function getTheme(isDark: boolean): AppTheme {
   return {
     isDark,
     colors: isDark ? darkColors : lightColors,
+    gradients: isDark ? darkGradients : lightGradients,
     fonts,
     spacing,
     radii,
@@ -198,13 +253,12 @@ export function getTheme(isDark: boolean): AppTheme {
   };
 }
 
-/** Resolve the persisted mode against the OS scheme into a concrete light/dark flag. */
 export function resolveIsDark(
   mode: ThemeMode,
   systemScheme: 'light' | 'dark' | null | undefined
 ): boolean {
   if (mode === 'system') {
-    return systemScheme === 'dark';
+    return systemScheme !== 'light';
   }
   return mode === 'dark';
 }

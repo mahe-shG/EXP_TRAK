@@ -1,4 +1,5 @@
 import { useSQLiteContext } from 'expo-sqlite';
+import { MessageSquareText } from 'lucide-react-native';
 import {
   useCallback,
   useEffect,
@@ -236,7 +237,7 @@ export function LendNudgeModal({
             styles.sheet,
             {
               backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
+              borderColor: theme.colors.borderHairline,
               paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
             },
           ]}
@@ -244,7 +245,7 @@ export function LendNudgeModal({
           <View
             style={[
               styles.sheetHandle,
-              { backgroundColor: theme.colors.border },
+              { backgroundColor: theme.colors.borderHairline },
             ]}
           />
           <ScrollView
@@ -253,7 +254,14 @@ export function LendNudgeModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.sheetTitle}>Draft a nudge</Text>
+            <View style={styles.titleRow}>
+              <MessageSquareText
+                size={20}
+                color={theme.colors.accent}
+                strokeWidth={1.9}
+              />
+              <Text style={styles.sheetTitle}>Draft a nudge</Text>
+            </View>
             <Text style={styles.sheetSubtitle}>
               A short reminder you can edit before sharing. Nothing is saved to
               your ledger.
@@ -431,15 +439,20 @@ function createStyles(theme: AppTheme) {
     },
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
-      borderTopLeftRadius: radii.card,
-      borderTopRightRadius: radii.card,
-      borderTopWidth: 1,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderTopWidth: StyleSheet.hairlineWidth,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
       maxHeight: '88%',
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
     },
     sheetScroll: {
       flexShrink: 1,

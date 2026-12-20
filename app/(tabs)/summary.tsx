@@ -1,14 +1,9 @@
 import { format } from 'date-fns';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
-} from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -33,10 +28,9 @@ import {
   CategoryIconBadge,
   Chip,
   EmptyState,
-  getCategoryVisual,
   ProgressBar,
   ScreenContainer,
-  useTheme,
+  useAppTheme,
   type AmountTone,
 } from '../../src/components';
 import { AskLedgerModal } from '../../src/components/AskLedgerModal';
@@ -64,7 +58,7 @@ const EMPTY_TOTALS: MonthTotals = {
   balance: 0,
 };
 
-const CATEGORY_COLOR_INDEX: Readonly<Record<string, number>> =
+const CATEGORY_INDEX: Readonly<Record<string, number>> =
   EXPENSE_CATEGORIES.reduce<Record<string, number>>((acc, category, index) => {
     acc[category] = index;
     return acc;
@@ -84,8 +78,9 @@ function lightHaptic(): void {
   });
 }
 
-function getCategoryColor(category: string): string {
-  return getCategoryVisual(category).color;
+function getRampColor(theme: AppTheme, index: number): string {
+  const ramp = theme.colors.chartRamp;
+  return ramp[index % ramp.length];
 }
 
 function formatMonthLabel(month: string): string {
@@ -103,10 +98,7 @@ function formatShare(share: number): string {
     return '0%';
   }
   const pct = share * 100;
-  if (pct < 1) {
-    return '<1%';
-  }
-  return `${Math.round(pct)}%`;
+  return pct < 1 ? '<1%' : `${Math.round(pct)}%`;
 }
 
 function formatTrendYAxisLabel(label: string): string {
@@ -123,23 +115,22 @@ function formatBudgetPercent(spentPaise: number, limitPaise: number): string {
 
 function paiseToLimitInput(paise: number): string {
   const rupees = paise / 100;
-  if (Number.isInteger(rupees)) {
-    return String(rupees);
-  }
-  return rupees.toFixed(2).replace(/0$/, '');
+  return Number.isInteger(rupees)
+    ? String(rupees)
+    : rupees.toFixed(2).replace(/0$/, '');
 }
 
 interface BudgetRow {
   category: string;
-  limit: number; // integer paise
-  spent: number; // integer paise
+  limit: number;
+  spent: number;
   ratio: number;
   percentLabel: string;
 }
 
 export default function SummaryScreen() {
   const db = useSQLiteContext();
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -228,15 +219,6 @@ export default function SummaryScreen() {
     setReloadKey((key) => key + 1);
   }, []);
 
-  const handleOpenAskLedger = useCallback(() => {
-    lightHaptic();
-    setAskLedgerVisible(true);
-  }, []);
-
-  const handleCloseAskLedger = useCallback(() => {
-    setAskLedgerVisible(false);
-  }, []);
-
   const openNewBudgetSheet = useCallback(() => {
     const firstAvailable = EXPENSE_CATEGORIES.find(
       (category) => budgets[category] === undefined
@@ -267,11 +249,6 @@ export default function SummaryScreen() {
     setBudgetFormError(null);
   }, [budgetSubmitAction]);
 
-  const handleSelectBudgetCategory = useCallback((category: string) => {
-    setBudgetCategoryDraft(category);
-    setBudgetFormError(null);
-  }, []);
-
   const handleSaveBudget = useCallback(async () => {
     setBudgetFormError(null);
 
@@ -282,28 +259,21 @@ export default function SummaryScreen() {
     }
 
     const cleaned = budgetLimitText.replace(/,/g, '').trim();
-    if (!cleaned) {
-      setBudgetFormError('Enter a monthly limit.');
-      return;
-    }
-    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
-      setBudgetFormError(
-        'Enter a valid amount in rupees (up to 2 decimal places).'
-      );
+    if (!cleaned || !/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+      setBudgetFormError('Enter a valid amount in rupees.');
       return;
     }
 
     const limitPaise = toPaise(Number(cleaned));
     if (!Number.isInteger(limitPaise) || limitPaise <= 0) {
-      setBudgetFormError('Limit must be greater than zero.');
+      setBudgetFormError('Amount must be > 0.');
       return;
     }
 
     try {
       setBudgetSubmitAction('save');
       await upsertBudget(db, category, limitPaise);
-      const nextBudgets = await listBudgets(db);
-      setBudgets(nextBudgets);
+      setBudgets(await listBudgets(db));
       setBudgetSheetVisible(false);
     } catch (err) {
       setBudgetFormError(
@@ -315,17 +285,14 @@ export default function SummaryScreen() {
   }, [budgetCategoryDraft, budgetEditCategory, budgetLimitText, db]);
 
   const handleDeleteBudget = useCallback(async () => {
-    const category = budgetEditCategory;
-    if (!category) {
+    if (!budgetEditCategory) {
       return;
     }
-
     try {
       setBudgetFormError(null);
       setBudgetSubmitAction('delete');
-      await deleteBudget(db, category);
-      const nextBudgets = await listBudgets(db);
-      setBudgets(nextBudgets);
+      await deleteBudget(db, budgetEditCategory);
+      setBudgets(await listBudgets(db));
       setBudgetSheetVisible(false);
     } catch (err) {
       setBudgetFormError(
@@ -356,11 +323,11 @@ export default function SummaryScreen() {
 
   const pieData = useMemo<pieDataItem[]>(
     () =>
-      positiveBreakdown.map((item) => ({
+      positiveBreakdown.map((item, idx) => ({
         value: item.total,
-        color: getCategoryColor(item.category),
+        color: getRampColor(theme, idx),
       })),
-    [positiveBreakdown]
+    [positiveBreakdown, theme]
   );
 
   const topCategories = useMemo(
@@ -389,18 +356,11 @@ export default function SummaryScreen() {
         };
       })
       .sort((a, b) => {
-        const aIndex =
-          CATEGORY_COLOR_INDEX[a.category] ?? Number.MAX_SAFE_INTEGER;
-        const bIndex =
-          CATEGORY_COLOR_INDEX[b.category] ?? Number.MAX_SAFE_INTEGER;
-        if (aIndex !== bIndex) {
-          return aIndex - bIndex;
-        }
-        return a.category.localeCompare(b.category);
+        const aIdx = CATEGORY_INDEX[a.category] ?? Number.MAX_SAFE_INTEGER;
+        const bIdx = CATEGORY_INDEX[b.category] ?? Number.MAX_SAFE_INTEGER;
+        return aIdx !== bIdx ? aIdx - bIdx : a.category.localeCompare(b.category);
       });
   }, [budgets, breakdown]);
-
-  const existingDraftLimit = budgets[budgetCategoryDraft];
 
   const hasTrend = useMemo(
     () => trend.some((point) => point.spent > 0 || point.income > 0),
@@ -415,6 +375,7 @@ export default function SummaryScreen() {
     return Math.max(400, Math.ceil(max / 400) * 400);
   }, [trend]);
 
+  // Cohesive Aurora bars: emerald = In (income), rose = Out (spent)
   const trendChart = useMemo<{ data: barDataItem[]; labels: string[] }>(() => {
     const data: barDataItem[] = [];
     const labels: string[] = [];
@@ -446,7 +407,7 @@ export default function SummaryScreen() {
     return { data, labels };
   }, [trend, theme.colors.expense, theme.colors.income]);
 
-  const bottomClearance = Math.max(insets.bottom, 10) + 96;
+  const bottomClearance = Math.max(insets.bottom, 16) + 32;
 
   return (
     <ScreenContainer padded={false} edges={['left', 'right']}>
@@ -459,7 +420,7 @@ export default function SummaryScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Month Switcher Pill */}
+        {/* Clean month pill switcher */}
         <View style={styles.monthPill}>
           <Pressable
             onPress={handlePrevMonth}
@@ -467,31 +428,24 @@ export default function SummaryScreen() {
             accessibilityLabel="Previous month"
             style={({ pressed }) => [
               styles.navButton,
-              { opacity: pressed ? 0.65 : 1 },
+              pressed && styles.pressed,
             ]}
           >
             <ChevronLeft
               size={20}
               color={theme.colors.textPrimary}
-              strokeWidth={2}
+              strokeWidth={1.9}
             />
           </Pressable>
 
-          <View style={styles.monthCenter}>
+          <Pressable
+            onPress={!isCurrentMonth ? handleJumpToCurrent : undefined}
+            style={styles.monthCenter}
+          >
             <Text style={styles.monthLabel} numberOfLines={1}>
               {monthLabel}
             </Text>
-            {isCurrentMonth ? (
-              <Text style={styles.monthHint}>Current month</Text>
-            ) : (
-              <Pressable
-                onPress={handleJumpToCurrent}
-                hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}
-              >
-                <Text style={styles.jumpTodayText}>Jump to this month</Text>
-              </Pressable>
-            )}
-          </View>
+          </Pressable>
 
           <Pressable
             onPress={handleNextMonth}
@@ -501,46 +455,17 @@ export default function SummaryScreen() {
             accessibilityState={{ disabled: !canGoNext }}
             style={({ pressed }) => [
               styles.navButton,
-              { opacity: !canGoNext ? 0.3 : pressed ? 0.65 : 1 },
+              !canGoNext && { opacity: 0.25 },
+              pressed && canGoNext && styles.pressed,
             ]}
           >
             <ChevronRight
               size={20}
               color={theme.colors.textPrimary}
-              strokeWidth={2}
+              strokeWidth={1.9}
             />
           </Pressable>
         </View>
-
-        {/* Integrated Ask Ledger CTA */}
-        <Pressable
-          onPress={handleOpenAskLedger}
-          accessibilityRole="button"
-          accessibilityLabel="Ask My Ledger"
-          style={({ pressed }) => [
-            styles.askLedgerCard,
-            { opacity: pressed ? 0.8 : 1 },
-          ]}
-        >
-          <View style={styles.askLedgerIconWrap}>
-            <Sparkles
-              size={18}
-              color={theme.colors.accent}
-              strokeWidth={1.9}
-            />
-          </View>
-          <View style={styles.askLedgerTextWrap}>
-            <Text style={styles.askLedgerTitle}>Ask Ledger</Text>
-            <Text style={styles.askLedgerSubtitle} numberOfLines={1}>
-              Ask questions about your spending & trends
-            </Text>
-          </View>
-          <ChevronRight
-            size={18}
-            color={theme.colors.accent}
-            strokeWidth={1.9}
-          />
-        </Pressable>
 
         {error ? (
           <Card style={styles.messageCard}>
@@ -548,100 +473,88 @@ export default function SummaryScreen() {
             <AppButton label="Retry" variant="secondary" onPress={handleRetry} />
           </Card>
         ) : !isMonthReady ? (
-          <Card style={styles.messageCard}>
-            <ActivityIndicator size="large" color={theme.colors.accent} />
-            <Text style={styles.loadingText}>Loading {monthLabel}…</Text>
-          </Card>
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="small" color={theme.colors.textPrimary} />
+          </View>
         ) : (
           <>
+            {/* Balance hero strip */}
             <Animated.View
-              entering={reducedMotion ? undefined : FadeInDown.duration(240)}
+              entering={reducedMotion ? undefined : FadeInDown.duration(220)}
+              style={styles.heroBlock}
             >
-              <Card style={styles.card}>
-                <Text style={styles.sectionLabel}>Net Balance</Text>
-                <AmountText
-                  paise={totals.balance}
-                  tone={totals.balance < 0 ? 'expense' : 'neutral'}
-                  respectMask
-                  fit
-                  style={styles.balanceValue}
-                />
-                <View style={styles.statsRow}>
-                  <View style={styles.statPill}>
-                    <View
-                      style={[
-                        styles.statIconWrap,
-                        {
-                          backgroundColor: theme.isDark
-                            ? 'rgba(16, 185, 129, 0.16)'
-                            : 'rgba(5, 150, 105, 0.12)',
-                        },
-                      ]}
-                    >
-                      <ArrowDownLeft
-                        size={15}
-                        color={theme.colors.income}
-                        strokeWidth={2.2}
-                      />
-                    </View>
-                    <View style={styles.statTextWrap}>
-                      <Text style={styles.statLabel}>Income</Text>
-                      <AmountText
-                        paise={totals.income}
-                        tone="income"
-                        respectMask
-                        fit
-                        style={styles.statValue}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.statPill}>
-                    <View
-                      style={[
-                        styles.statIconWrap,
-                        {
-                          backgroundColor: theme.isDark
-                            ? 'rgba(244, 63, 94, 0.16)'
-                            : 'rgba(225, 29, 72, 0.12)',
-                        },
-                      ]}
-                    >
-                      <ArrowUpRight
-                        size={15}
-                        color={theme.colors.expense}
-                        strokeWidth={2.2}
-                      />
-                    </View>
-                    <View style={styles.statTextWrap}>
-                      <Text style={styles.statLabel}>Spent</Text>
-                      <AmountText
-                        paise={totals.spent}
-                        tone="expense"
-                        respectMask
-                        fit
-                        style={styles.statValue}
-                      />
-                    </View>
-                  </View>
+              <Text style={styles.sectionLabel}>NET BALANCE</Text>
+              <AmountText
+                paise={totals.balance}
+                tone={totals.balance < 0 ? 'expense' : 'neutral'}
+                respectMask
+                fit
+                style={styles.balanceValue}
+              />
+              <View style={styles.inOutRow}>
+                <View style={styles.inOutItem}>
+                  <Text style={styles.inOutLabel}>IN</Text>
+                  <AmountText
+                    paise={totals.income}
+                    tone="income"
+                    respectMask
+                    fit
+                    style={styles.inOutValue}
+                  />
                 </View>
-              </Card>
+                <View style={styles.inOutDivider} />
+                <View style={styles.inOutItem}>
+                  <Text style={styles.inOutLabel}>OUT</Text>
+                  <AmountText
+                    paise={totals.spent}
+                    tone="expense"
+                    respectMask
+                    fit
+                    style={styles.inOutValue}
+                  />
+                </View>
+              </View>
             </Animated.View>
 
+            {/* Ask Ledger signature gradient pill */}
+            <Pressable
+              onPress={() => {
+                lightHaptic();
+                setAskLedgerVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Ask Ledger"
+              style={({ pressed }) => [
+                styles.askBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <LinearGradient
+                colors={theme.gradients.aiSignature}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <Sparkles size={16} color="#FFFFFF" strokeWidth={2.1} />
+              <Text style={styles.askBtnText}>Ask Ledger</Text>
+            </Pressable>
+
+            {/* Donut Breakdown */}
             <Animated.View
               entering={
-                reducedMotion ? undefined : FadeInDown.duration(260).delay(50)
+                reducedMotion ? undefined : FadeInDown.duration(240).delay(40)
               }
+              style={styles.section}
             >
-              <Card style={styles.card}>
-                <Text style={styles.cardTitle}>Category Breakdown</Text>
+              <Text style={styles.sectionLabelSpaced}>BREAKDOWN</Text>
+              <Card>
                 {hasBreakdown ? (
                   <>
                     <View style={styles.donutWrap}>
                       <PieChart
                         data={pieData}
                         donut
-                        radius={84}
+                        radius={80}
                         innerRadius={56}
                         strokeWidth={2}
                         strokeColor={theme.colors.surface}
@@ -649,19 +562,19 @@ export default function SummaryScreen() {
                         focusOnPress={false}
                         centerLabelComponent={() => (
                           <View style={styles.donutCenter}>
-                            <Text style={styles.donutCenterLabel}>Spent</Text>
+                            <Text style={styles.donutLabel}>OUT</Text>
                             <AmountText
                               paise={breakdownTotal}
                               compact
                               respectMask
-                              style={styles.donutCenterValue}
+                              style={styles.donutValue}
                             />
                           </View>
                         )}
                       />
                     </View>
 
-                    <View style={styles.legendList}>
+                    <View style={styles.listBlock}>
                       {positiveBreakdown.map((item, idx) => (
                         <View
                           key={item.category}
@@ -670,10 +583,11 @@ export default function SummaryScreen() {
                             idx > 0 && styles.hairlineTop,
                           ]}
                         >
-                          <CategoryIconBadge
-                            category={item.category}
-                            size={32}
-                            iconSize={16}
+                          <View
+                            style={[
+                              styles.dot,
+                              { backgroundColor: getRampColor(theme, idx) },
+                            ]}
                           />
                           <Text style={styles.legendName} numberOfLines={1}>
                             {item.category}
@@ -693,27 +607,24 @@ export default function SummaryScreen() {
                   </>
                 ) : (
                   <EmptyState
-                    title="No spending this month"
-                    subtitle="Add an expense to see where your money went."
-                    style={styles.cardEmptyState}
+                    title="No spending"
+                    style={styles.cardEmpty}
                   />
                 )}
               </Card>
             </Animated.View>
 
-            <Animated.View
-              entering={
-                reducedMotion ? undefined : FadeInDown.duration(260).delay(100)
-              }
-            >
-              <Card style={styles.card}>
-                <Text style={styles.cardTitle}>Top 5 Categories</Text>
-                {topCategories.length === 0 ? (
-                  <Text style={styles.emptyText}>
-                    No category spending this month.
-                  </Text>
-                ) : (
-                  topCategories.map((item, index) => (
+            {/* Top Categories */}
+            {topCategories.length > 0 ? (
+              <Animated.View
+                entering={
+                  reducedMotion ? undefined : FadeInDown.duration(240).delay(80)
+                }
+                style={styles.section}
+              >
+                <Text style={styles.sectionLabelSpaced}>TOP CATEGORIES</Text>
+                <View style={styles.flatList}>
+                  {topCategories.map((item, index) => (
                     <View
                       key={item.category}
                       style={[
@@ -721,20 +632,17 @@ export default function SummaryScreen() {
                         index > 0 && styles.hairlineTop,
                       ]}
                     >
-                      <Text style={styles.rankNumber}>{index + 1}</Text>
                       <CategoryIconBadge
                         category={item.category}
-                        size={38}
-                        iconSize={18}
+                        size={36}
+                        iconSize={16}
                       />
                       <View style={styles.topInfo}>
                         <Text style={styles.topName} numberOfLines={1}>
                           {item.category}
                         </Text>
-                        <Text style={styles.topMeta} numberOfLines={1}>
-                          {item.count}{' '}
-                          {item.count === 1 ? 'transaction' : 'transactions'} ·{' '}
-                          {formatShare(item.share)}
+                        <Text style={styles.topMeta}>
+                          {item.count} · {formatShare(item.share)}
                         </Text>
                       </View>
                       <AmountText
@@ -743,195 +651,165 @@ export default function SummaryScreen() {
                         style={styles.topAmount}
                       />
                     </View>
-                  ))
-                )}
-              </Card>
-            </Animated.View>
+                  ))}
+                </View>
+              </Animated.View>
+            ) : null}
 
+            {/* Budgets */}
             <Animated.View
               entering={
-                reducedMotion ? undefined : FadeInDown.duration(260).delay(140)
+                reducedMotion ? undefined : FadeInDown.duration(240).delay(110)
               }
+              style={styles.section}
             >
-              <Card style={styles.card}>
-                <View style={styles.cardHeaderRow}>
-                  <View style={styles.cardHeaderTextWrap}>
-                    <Text style={styles.cardTitleCompact}>Category Budgets</Text>
-                    <Text style={styles.cardSubtitleCompact}>
-                      Monthly limits vs {monthLabel} spending
-                    </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionLabel}>BUDGETS</Text>
+                <Pressable
+                  onPress={openNewBudgetSheet}
+                  hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.actionLink}>+ Set</Text>
+                </Pressable>
+              </View>
+
+              {budgetRows.length === 0 ? (
+                <Card>
+                  <EmptyState
+                    title="No budgets"
+                    actionLabel="Set budget"
+                    onAction={openNewBudgetSheet}
+                    style={styles.cardEmpty}
+                  />
+                </Card>
+              ) : (
+                <View style={styles.flatList}>
+                  {budgetRows.map((item, index) => {
+                    const isOver = item.ratio >= 1;
+                    const isWarn = item.ratio >= 0.8 && item.ratio < 1;
+                    const tone: AmountTone = isOver
+                      ? 'danger'
+                      : isWarn
+                        ? 'warning'
+                        : 'neutral';
+
+                    return (
+                      <Pressable
+                        key={item.category}
+                        onPress={() => openEditBudgetSheet(item.category)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${item.category} budget`}
+                        style={({ pressed }) => [
+                          styles.budgetRow,
+                          index > 0 && styles.hairlineTop,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <View style={styles.budgetTopRow}>
+                          <Text style={styles.budgetName} numberOfLines={1}>
+                            {item.category}
+                          </Text>
+                          <View style={styles.budgetAmountsRow}>
+                            <AmountText
+                              paise={item.spent}
+                              tone={tone}
+                              respectMask
+                              compact
+                              style={styles.budgetSpent}
+                            />
+                            <Text style={styles.budgetSlash}>/</Text>
+                            <AmountText
+                              paise={item.limit}
+                              respectMask
+                              compact
+                              style={styles.budgetLimit}
+                            />
+                          </View>
+                        </View>
+                        <ProgressBar
+                          ratio={item.ratio}
+                          height={6}
+                          accessibilityLabel={`${item.category} ${item.percentLabel}`}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </Animated.View>
+
+            {/* 6-Month Trend */}
+            <Animated.View
+              entering={
+                reducedMotion ? undefined : FadeInDown.duration(240).delay(140)
+              }
+              style={styles.section}
+            >
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionLabel}>6-MONTH TREND</Text>
+                <View style={styles.trendLegendRow}>
+                  <View style={styles.legendItem}>
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: theme.colors.expense },
+                      ]}
+                    />
+                    <Text style={styles.legendText}>Out</Text>
+                  </View>
+                  <View style={styles.legendItem}>
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: theme.colors.income },
+                      ]}
+                    />
+                    <Text style={styles.legendText}>In</Text>
                   </View>
                 </View>
+              </View>
 
-                {budgetRows.length === 0 ? (
-                  <EmptyState
-                    title="No budgets set"
-                    subtitle="Set a monthly limit per category to track your spending."
-                    actionLabel="+ Set budget"
-                    onAction={openNewBudgetSheet}
-                    style={styles.cardEmptyState}
-                  />
-                ) : (
-                  <>
-                    <View style={styles.budgetList}>
-                      {budgetRows.map((item, index) => {
-                        const isOver = item.ratio >= 1;
-                        const isWarning = item.ratio >= 0.8 && item.ratio < 1;
-                        const statusColor = isOver
-                          ? theme.colors.danger
-                          : isWarning
-                            ? theme.colors.warning
-                            : theme.colors.income;
-                        const amountTone: AmountTone = isOver
-                          ? 'danger'
-                          : isWarning
-                            ? 'warning'
-                            : 'neutral';
-
-                        return (
-                          <Pressable
-                            key={item.category}
-                            onPress={() => openEditBudgetSheet(item.category)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Edit ${item.category} budget`}
-                            accessibilityHint="Opens budget editor"
-                            style={({ pressed }) => [
-                              styles.budgetRow,
-                              index > 0 && styles.hairlineTop,
-                              { opacity: pressed ? 0.72 : 1 },
-                            ]}
-                          >
-                            <View style={styles.budgetTopRow}>
-                              <CategoryIconBadge
-                                category={item.category}
-                                size={32}
-                                iconSize={16}
-                              />
-                              <View style={styles.budgetMetaCol}>
-                                <Text
-                                  style={styles.budgetName}
-                                  numberOfLines={1}
-                                >
-                                  {item.category}
-                                </Text>
-                                <View style={styles.budgetAmountsRow}>
-                                  <AmountText
-                                    paise={item.spent}
-                                    tone={amountTone}
-                                    respectMask
-                                    fit
-                                    style={styles.budgetSpent}
-                                  />
-                                  <Text style={styles.budgetOf}>of</Text>
-                                  <AmountText
-                                    paise={item.limit}
-                                    respectMask
-                                    fit
-                                    style={styles.budgetLimit}
-                                  />
-                                </View>
-                              </View>
-                              <Text
-                                style={[
-                                  styles.budgetPercent,
-                                  { color: statusColor },
-                                ]}
-                              >
-                                {item.percentLabel}
-                              </Text>
-                            </View>
-                            <ProgressBar
-                              ratio={item.ratio}
-                              height={7}
-                              accessibilityLabel={`${item.category} budget used ${item.percentLabel}`}
-                            />
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                    <AppButton
-                      label="+ Set budget"
-                      variant="secondary"
-                      onPress={openNewBudgetSheet}
-                      style={styles.setBudgetButton}
-                    />
-                  </>
-                )}
-              </Card>
-            </Animated.View>
-
-            <Animated.View
-              entering={
-                reducedMotion ? undefined : FadeInDown.duration(260).delay(180)
-              }
-            >
-              <Card style={styles.card}>
-                <Text style={styles.cardTitleCompact}>6-Month Trend</Text>
-                <Text style={styles.cardSubtitle}>
-                  Spent vs income · 6 months to {monthLabel}
-                </Text>
+              <Card>
                 {hasTrend ? (
-                  <>
-                    <View style={styles.trendLegendRow}>
-                      <View style={styles.trendLegendPill}>
-                        <View
-                          style={[
-                            styles.legendDot,
-                            { backgroundColor: theme.colors.expense },
-                          ]}
-                        />
-                        <Text style={styles.trendLegendText}>Spent</Text>
-                      </View>
-                      <View style={styles.trendLegendPill}>
-                        <View
-                          style={[
-                            styles.legendDot,
-                            { backgroundColor: theme.colors.income },
-                          ]}
-                        />
-                        <Text style={styles.trendLegendText}>Income</Text>
-                      </View>
-                    </View>
-                    <View style={styles.chartWrap}>
-                      <BarChart
-                        data={trendChart.data}
-                        xAxisLabelTexts={trendChart.labels}
-                        height={180}
-                        maxValue={trendMaxValue}
-                        noOfSections={4}
-                        barWidth={TREND_BAR_WIDTH}
-                        spacing={TREND_BAR_GAP}
-                        initialSpacing={8}
-                        endSpacing={8}
-                        barBorderTopLeftRadius={5}
-                        barBorderTopRightRadius={5}
-                        rulesColor={theme.colors.borderHairline}
-                        rulesThickness={1}
-                        xAxisColor={theme.colors.borderHairline}
-                        xAxisThickness={1}
-                        yAxisThickness={0}
-                        yAxisLabelWidth={TREND_Y_AXIS_WIDTH}
-                        yAxisTextStyle={{
-                          fontFamily: theme.fonts.regular,
-                          color: theme.colors.textSecondary,
-                          fontSize: 10,
-                        }}
-                        xAxisLabelTextStyle={{
-                          fontFamily: theme.fonts.medium,
-                          color: theme.colors.textSecondary,
-                          fontSize: 10,
-                        }}
-                        formatYLabel={formatTrendYAxisLabel}
-                        disableScroll
-                        showScrollIndicator={false}
-                      />
-                    </View>
-                  </>
+                  <View style={styles.chartWrap}>
+                    <BarChart
+                      data={trendChart.data}
+                      xAxisLabelTexts={trendChart.labels}
+                      height={176}
+                      maxValue={trendMaxValue}
+                      noOfSections={4}
+                      barWidth={TREND_BAR_WIDTH}
+                      spacing={TREND_BAR_GAP}
+                      initialSpacing={8}
+                      endSpacing={8}
+                      barBorderTopLeftRadius={4}
+                      barBorderTopRightRadius={4}
+                      rulesColor={theme.colors.border}
+                      rulesThickness={1}
+                      xAxisColor={theme.colors.border}
+                      xAxisThickness={1}
+                      yAxisThickness={0}
+                      yAxisLabelWidth={TREND_Y_AXIS_WIDTH}
+                      yAxisTextStyle={{
+                        fontFamily: theme.fonts.regular,
+                        color: theme.colors.textSecondary,
+                        fontSize: 10,
+                      }}
+                      xAxisLabelTextStyle={{
+                        fontFamily: theme.fonts.medium,
+                        color: theme.colors.textSecondary,
+                        fontSize: 10,
+                      }}
+                      formatYLabel={formatTrendYAxisLabel}
+                      disableScroll
+                      showScrollIndicator={false}
+                    />
+                  </View>
                 ) : (
                   <EmptyState
-                    title="No activity in the last 6 months"
-                    subtitle="Add an expense or income to see your trend."
-                    style={styles.cardEmptyState}
+                    title="No 6-month data"
+                    style={styles.cardEmpty}
                   />
                 )}
               </Card>
@@ -942,7 +820,7 @@ export default function SummaryScreen() {
 
       <AskLedgerModal
         visible={askLedgerVisible}
-        onRequestClose={handleCloseAskLedger}
+        onRequestClose={() => setAskLedgerVisible(false)}
       />
 
       <Modal
@@ -965,7 +843,7 @@ export default function SummaryScreen() {
               styles.sheet,
               {
                 backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.borderHairline,
+                borderColor: theme.colors.border,
                 paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
               },
             ]}
@@ -973,7 +851,7 @@ export default function SummaryScreen() {
             <View
               style={[
                 styles.sheetHandle,
-                { backgroundColor: theme.colors.borderHairline },
+                { backgroundColor: theme.colors.border },
               ]}
             />
             <ScrollView
@@ -984,45 +862,33 @@ export default function SummaryScreen() {
             >
               <Text style={styles.sheetTitle}>
                 {budgetEditCategory
-                  ? `Edit ${budgetEditCategory} budget`
-                  : 'Set category budget'}
+                  ? `${budgetEditCategory} budget`
+                  : 'Set budget'}
               </Text>
 
               {budgetEditCategory === null ? (
-                <>
-                  <Text style={styles.sheetLabel}>Expense category</Text>
-                  <View style={styles.sheetChipRow}>
-                    {EXPENSE_CATEGORIES.map((category) => (
-                      <Chip
-                        key={category}
-                        label={category}
-                        active={budgetCategoryDraft === category}
-                        onPress={() => handleSelectBudgetCategory(category)}
-                        disabled={budgetSubmitAction !== null}
-                      />
-                    ))}
-                  </View>
-                  {existingDraftLimit !== undefined ? (
-                    <Text style={styles.sheetHint}>
-                      Existing limit:{' '}
-                      <AmountText
-                        paise={existingDraftLimit}
-                        respectMask
-                        style={styles.sheetHintAmount}
-                      />
-                      . Saving will replace it.
-                    </Text>
-                  ) : null}
-                </>
+                <View style={styles.sheetChipRow}>
+                  {EXPENSE_CATEGORIES.map((category) => (
+                    <Chip
+                      key={category}
+                      label={category}
+                      active={budgetCategoryDraft === category}
+                      onPress={() => {
+                        setBudgetCategoryDraft(category);
+                        setBudgetFormError(null);
+                      }}
+                      disabled={budgetSubmitAction !== null}
+                    />
+                  ))}
+                </View>
               ) : null}
 
-              <Text style={styles.sheetLabel}>Monthly limit (₹)</Text>
               <View
                 style={[
                   styles.amountWrap,
                   {
                     backgroundColor: theme.colors.surfaceElevated,
-                    borderColor: theme.colors.borderHairline,
+                    borderColor: theme.colors.border,
                   },
                 ]}
               >
@@ -1031,12 +897,10 @@ export default function SummaryScreen() {
                   value={budgetLimitText}
                   onChangeText={(text) => {
                     setBudgetLimitText(text);
-                    if (budgetFormError) {
-                      setBudgetFormError(null);
-                    }
+                    if (budgetFormError) setBudgetFormError(null);
                   }}
-                  placeholder="0.00"
-                  placeholderTextColor={theme.colors.textSecondary}
+                  placeholder="0"
+                  placeholderTextColor={theme.colors.textMuted}
                   keyboardType="decimal-pad"
                   autoFocus={budgetEditCategory !== null}
                   editable={budgetSubmitAction === null}
@@ -1060,24 +924,23 @@ export default function SummaryScreen() {
                   variant="secondary"
                   onPress={closeBudgetSheet}
                   disabled={budgetSubmitAction !== null}
-                  style={styles.actionBtn}
+                  style={styles.flex1}
                 />
                 <AppButton
-                  label={budgetEditCategory ? 'Save' : 'Set Budget'}
+                  label="Save"
                   onPress={handleSaveBudget}
                   loading={budgetSubmitAction === 'save'}
                   disabled={budgetSubmitAction !== null}
-                  style={styles.actionBtn}
+                  style={styles.flex1}
                 />
               </View>
               {budgetEditCategory !== null ? (
                 <AppButton
-                  label="Remove Budget"
+                  label="Remove"
                   variant="destructive"
                   onPress={handleDeleteBudget}
                   loading={budgetSubmitAction === 'delete'}
                   disabled={budgetSubmitAction !== null}
-                  style={styles.removeButton}
                 />
               ) : null}
             </ScrollView>
@@ -1092,23 +955,27 @@ function createStyles(theme: AppTheme) {
   const { colors, spacing, radii, typography, layout } = theme;
 
   return StyleSheet.create({
+    flex1: {
+      flex: 1,
+    },
     scroll: {
       flex: 1,
     },
     content: {
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.md,
+      paddingTop: spacing.sm,
+    },
+    pressed: {
+      opacity: 0.65,
     },
     monthPill: {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.surface,
       borderRadius: radii.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.borderHairline,
+      borderWidth: 1,
+      borderColor: colors.border,
       paddingHorizontal: spacing.xs,
-      paddingVertical: 2,
-      marginBottom: spacing.md,
     },
     navButton: {
       width: layout.minTouchTarget,
@@ -1121,189 +988,142 @@ function createStyles(theme: AppTheme) {
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
+      minHeight: layout.minTouchTarget,
     },
     monthLabel: {
       ...typography.section,
       color: colors.textPrimary,
     },
-    monthHint: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      fontSize: 11,
-    },
-    jumpTodayText: {
-      ...typography.badge,
-      color: colors.accent,
-      fontSize: 11,
-    },
-    askLedgerCard: {
-      flexDirection: 'row',
+    loadingWrap: {
+      paddingVertical: 48,
       alignItems: 'center',
-      gap: spacing.md,
-      minHeight: 58,
-      borderRadius: radii.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.isDark
-        ? 'rgba(16, 185, 129, 0.30)'
-        : 'rgba(5, 150, 105, 0.25)',
-      backgroundColor: theme.isDark
-        ? 'rgba(16, 185, 129, 0.10)'
-        : 'rgba(5, 150, 105, 0.08)',
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      marginBottom: spacing.md,
-    },
-    askLedgerIconWrap: {
-      width: 36,
-      height: 36,
-      borderRadius: 12,
-      backgroundColor: theme.isDark
-        ? 'rgba(16, 185, 129, 0.16)'
-        : 'rgba(5, 150, 105, 0.14)',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    askLedgerTextWrap: {
-      flex: 1,
-      gap: 1,
-    },
-    askLedgerTitle: {
-      ...typography.body,
-      fontFamily: theme.fonts.semiBold,
-      color: colors.accent,
-    },
-    askLedgerSubtitle: {
-      ...typography.meta,
-      color: colors.textSecondary,
-    },
-    card: {
-      marginBottom: spacing.md,
-    },
-    sectionLabel: {
-      ...typography.sectionLabel,
-      color: colors.textSecondary,
-      marginBottom: 4,
     },
     messageCard: {
+      marginTop: spacing.lg,
       alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.xxl,
-    },
-    loadingText: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginTop: spacing.sm,
+      gap: spacing.md,
     },
     errorText: {
       ...typography.body,
       color: colors.danger,
       textAlign: 'center',
-      marginBottom: spacing.md,
     },
-    cardHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: spacing.sm,
+    heroBlock: {
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.xl,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
     },
-    cardHeaderTextWrap: {
-      flex: 1,
-    },
-    cardTitle: {
-      ...typography.section,
-      color: colors.textPrimary,
-      marginBottom: spacing.md,
-    },
-    cardTitleCompact: {
-      ...typography.section,
-      color: colors.textPrimary,
-      marginBottom: 2,
-    },
-    cardSubtitleCompact: {
-      ...typography.meta,
+    sectionLabel: {
+      ...typography.sectionLabel,
       color: colors.textSecondary,
     },
-    cardSubtitle: {
-      ...typography.meta,
+    sectionLabelSpaced: {
+      ...typography.sectionLabel,
       color: colors.textSecondary,
       marginBottom: spacing.sm,
     },
     balanceValue: {
       ...typography.hero,
-      letterSpacing: -0.5,
-      marginBottom: spacing.md,
+      letterSpacing: -0.8,
+      marginTop: spacing.xs,
+      marginBottom: spacing.lg,
     },
-    statsRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    statPill: {
-      flex: 1,
+    inOutRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      gap: spacing.lg,
+    },
+    inOutItem: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
       gap: spacing.sm,
-      backgroundColor: colors.surfaceElevated,
-      borderRadius: radii.control,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.borderHairline,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
-    },
-    statIconWrap: {
-      width: 30,
-      height: 30,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    statTextWrap: {
       flex: 1,
       minWidth: 0,
     },
-    statLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      fontSize: 11,
-      marginBottom: 1,
+    inOutLabel: {
+      ...typography.sectionLabel,
+      color: colors.textMuted,
     },
-    statValue: {
+    inOutValue: {
+      ...typography.section,
+      fontFamily: theme.fonts.bold,
+    },
+    inOutDivider: {
+      width: 1,
+      height: 18,
+      backgroundColor: colors.border,
+    },
+    askBtn: {
+      marginTop: spacing.lg,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.pill,
+      overflow: 'hidden',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      shadowColor: '#6366F1',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+      elevation: 4,
+    },
+    askBtnText: {
       ...typography.body,
-      fontFamily: theme.fonts.semiBold,
-      fontSize: 14,
+      fontFamily: theme.fonts.bold,
+      color: '#FFFFFF',
+    },
+    section: {
+      marginTop: spacing.xl,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      minHeight: 28,
+    },
+    actionLink: {
+      ...typography.badge,
+      color: colors.textPrimary,
+    },
+    flatList: {
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
     },
     hairlineTop: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.borderHairline,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
     },
     donutWrap: {
       alignItems: 'center',
-      justifyContent: 'center',
       paddingVertical: spacing.sm,
     },
     donutCenter: {
       alignItems: 'center',
-      justifyContent: 'center',
     },
-    donutCenterLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
+    donutLabel: {
+      ...typography.sectionLabel,
+      color: colors.textMuted,
       marginBottom: 2,
     },
-    donutCenterValue: {
+    donutValue: {
       ...typography.section,
       fontFamily: theme.fonts.bold,
     },
-    legendList: {
+    listBlock: {
       marginTop: spacing.md,
     },
     legendRow: {
-      minHeight: 46,
+      minHeight: 44,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
-      paddingVertical: 6,
+      paddingVertical: spacing.xs,
     },
-    legendDot: {
+    dot: {
       width: 8,
       height: 8,
       borderRadius: 4,
@@ -1318,31 +1138,22 @@ function createStyles(theme: AppTheme) {
       ...typography.meta,
       ...typography.numeric,
       color: colors.textSecondary,
-      minWidth: 38,
+      minWidth: 36,
       textAlign: 'right',
     },
     legendAmount: {
       ...typography.body,
       fontFamily: theme.fonts.semiBold,
       fontSize: 14,
-      minWidth: 88,
-      maxWidth: 118,
+      minWidth: 84,
       textAlign: 'right',
     },
     topRow: {
-      minHeight: 58,
+      minHeight: 60,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
-      paddingVertical: spacing.sm,
-    },
-    rankNumber: {
-      ...typography.meta,
-      ...typography.numeric,
-      fontFamily: theme.fonts.semiBold,
-      color: colors.textSecondary,
-      width: 18,
-      textAlign: 'center',
+      gap: spacing.md,
+      paddingVertical: 14,
     },
     topInfo: {
       flex: 1,
@@ -1350,6 +1161,7 @@ function createStyles(theme: AppTheme) {
     },
     topName: {
       ...typography.body,
+      fontFamily: theme.fonts.semiBold,
       color: colors.textPrimary,
     },
     topMeta: {
@@ -1359,65 +1171,25 @@ function createStyles(theme: AppTheme) {
     },
     topAmount: {
       ...typography.body,
-      fontFamily: theme.fonts.semiBold,
+      fontFamily: theme.fonts.bold,
       textAlign: 'right',
-    },
-    emptyText: {
-      ...typography.meta,
-      color: colors.textSecondary,
-    },
-    cardEmptyState: {
-      paddingVertical: spacing.lg,
-    },
-    trendLegendRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      marginBottom: spacing.md,
-    },
-    trendLegendPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: colors.surfaceElevated,
-      borderRadius: radii.pill,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-    },
-    trendLegendText: {
-      ...typography.badge,
-      color: colors.textSecondary,
-    },
-    chartWrap: {
-      alignItems: 'center',
-      marginTop: spacing.xs,
-    },
-    budgetList: {
-      marginTop: spacing.xs,
     },
     budgetRow: {
       minHeight: layout.minTouchTarget,
-      paddingVertical: spacing.md,
+      paddingVertical: 14,
       gap: spacing.sm,
     },
     budgetTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'space-between',
       gap: spacing.sm,
-    },
-    budgetMetaCol: {
-      flex: 1,
-      minWidth: 0,
-      gap: 1,
     },
     budgetName: {
       ...typography.body,
+      fontFamily: theme.fonts.semiBold,
       color: colors.textPrimary,
-    },
-    budgetPercent: {
-      ...typography.body,
-      ...typography.numeric,
-      fontFamily: theme.fonts.bold,
+      flex: 1,
     },
     budgetAmountsRow: {
       flexDirection: 'row',
@@ -1426,18 +1198,36 @@ function createStyles(theme: AppTheme) {
     },
     budgetSpent: {
       ...typography.meta,
-      fontFamily: theme.fonts.semiBold,
+      fontFamily: theme.fonts.bold,
     },
-    budgetOf: {
+    budgetSlash: {
       ...typography.meta,
-      color: colors.textSecondary,
+      color: colors.textMuted,
     },
     budgetLimit: {
       ...typography.meta,
       color: colors.textSecondary,
     },
-    setBudgetButton: {
-      marginTop: spacing.sm,
+    trendLegendRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    legendItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    legendText: {
+      ...typography.badge,
+      color: colors.textSecondary,
+    },
+    chartWrap: {
+      alignItems: 'center',
+      paddingTop: spacing.xs,
+    },
+    cardEmpty: {
+      paddingVertical: spacing.lg,
     },
     modalOverlay: {
       flex: 1,
@@ -1445,12 +1235,14 @@ function createStyles(theme: AppTheme) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
-      borderTopLeftRadius: radii.card,
-      borderTopRightRadius: radii.card,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      borderTopWidth: 1,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
       maxHeight: '85%',
@@ -1459,45 +1251,30 @@ function createStyles(theme: AppTheme) {
       flexShrink: 1,
     },
     sheetContent: {
-      gap: spacing.sm,
+      gap: spacing.md,
       paddingBottom: spacing.sm,
     },
     sheetHandle: {
       alignSelf: 'center',
-      width: 40,
+      width: 36,
       height: 4,
       borderRadius: 2,
-      marginBottom: spacing.sm,
+      marginBottom: spacing.xs,
     },
     sheetTitle: {
       ...typography.title,
       color: colors.textPrimary,
-    },
-    sheetLabel: {
-      ...typography.meta,
-      fontFamily: theme.fonts.semiBold,
-      color: colors.textSecondary,
-      marginTop: spacing.xs,
     },
     sheetChipRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: spacing.sm,
     },
-    sheetHint: {
-      ...typography.badge,
-      color: colors.textSecondary,
-    },
-    sheetHintAmount: {
-      ...typography.badge,
-      fontFamily: theme.fonts.semiBold,
-      color: colors.textPrimary,
-    },
     amountWrap: {
       flexDirection: 'row',
       alignItems: 'center',
       minHeight: 54,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: 1,
       borderRadius: radii.control,
       paddingHorizontal: spacing.md,
     },
@@ -1517,13 +1294,6 @@ function createStyles(theme: AppTheme) {
     sheetActions: {
       flexDirection: 'row',
       gap: spacing.sm,
-      marginTop: spacing.sm,
-    },
-    actionBtn: {
-      flex: 1,
-    },
-    removeButton: {
-      marginTop: spacing.xs,
     },
   });
 }

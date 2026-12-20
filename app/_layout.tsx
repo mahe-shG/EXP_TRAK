@@ -344,9 +344,13 @@ function RootNavigator() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.colors.bg },
-          headerStyle: { backgroundColor: theme.colors.surface },
+          headerStyle: { backgroundColor: theme.colors.bg },
+          headerShadowVisible: false,
           headerTintColor: theme.colors.textPrimary,
-          headerTitleStyle: { color: theme.colors.textPrimary },
+          headerTitleStyle: {
+            fontFamily: theme.fonts.bold,
+            color: theme.colors.textPrimary,
+          },
         }}
       >
         <Stack.Screen name="(tabs)" />

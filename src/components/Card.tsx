@@ -19,7 +19,6 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export interface CardProps {
   children: ReactNode;
-  /** Makes the whole card pressable (min 48dp hit target, subtle spring press scale). */
   onPress?: () => void;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
@@ -43,7 +42,7 @@ export function Card({
     styles.card,
     {
       backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderHairline,
+      borderColor: theme.colors.border,
       borderRadius: radii.card,
       padding: spacing.lg,
     },
@@ -78,7 +77,7 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     minHeight: layout.minTouchTarget,
   },
 });

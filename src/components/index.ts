@@ -1,4 +1,4 @@
-export { ThemeProvider, useTheme } from './ThemeProvider';
+export { ThemeProvider, useAppTheme, useTheme } from './ThemeProvider';
 export type { ThemeContextValue, ThemeProviderProps } from './ThemeProvider';
 
 export { ScreenContainer } from './ScreenContainer';

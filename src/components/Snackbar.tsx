@@ -15,11 +15,8 @@ export interface SnackbarProps {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
-  /** Called when the auto-dismiss timer fires. Omit to manage dismissal yourself. */
   onDismiss?: () => void;
-  /** Auto-dismiss delay in ms. `0` disables the timer. */
   durationMs?: number;
-  /** Distance from the bottom of the screen container. */
   bottomOffset?: number;
   style?: StyleProp<ViewStyle>;
 }
@@ -65,7 +62,11 @@ export function Snackbar({
       ]}
     >
       <Text
-        style={[theme.typography.body, styles.message, { color: theme.colors.textPrimary }]}
+        style={[
+          theme.typography.body,
+          styles.message,
+          { color: theme.colors.textPrimary },
+        ]}
         numberOfLines={2}
       >
         {message}
@@ -80,9 +81,9 @@ export function Snackbar({
         >
           <Text
             style={[
-              theme.typography.body,
+              theme.typography.badge,
               styles.actionText,
-              { color: theme.colors.accent },
+              { color: theme.colors.textPrimary },
             ]}
           >
             {actionLabel}
@@ -104,11 +105,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
     borderWidth: 1,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
   },
   message: {
     flex: 1,
@@ -123,6 +119,7 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontWeight: '700',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
 });

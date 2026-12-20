@@ -1,10 +1,6 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
-import {
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,23 +9,25 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { motion, radii } from '../constants/theme';
-import { useTheme } from './ThemeProvider';
+import { useAppTheme } from './ThemeProvider';
 
 export interface ProgressBarProps {
-  /** Completion ratio, e.g. `spent / limit`. Clamped visually; >= 0.8 turns amber, >= 1 turns coral. */
   ratio: number;
   height?: number;
+  /** Force gradient tone override (e.g. `'income'` for repayment bars). */
+  tone?: 'auto' | 'income' | 'warning' | 'expense';
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }
 
 export function ProgressBar({
   ratio,
-  height = 8,
+  height = 6,
+  tone = 'auto',
   style,
   accessibilityLabel,
 }: ProgressBarProps) {
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
   const reducedMotion = useReducedMotion();
 
   const safeRatio = Number.isFinite(ratio) ? ratio : 0;
@@ -48,12 +46,18 @@ export function ProgressBar({
     });
   }, [clampedPercent, progressWidth, reducedMotion]);
 
-  const fillColor =
-    safeRatio >= 1
-      ? theme.colors.danger
-      : safeRatio >= 0.8
-        ? theme.colors.warning
-        : theme.colors.income;
+  const gradientColors =
+    tone === 'income'
+      ? theme.gradients.income
+      : tone === 'warning'
+        ? theme.gradients.warning
+        : tone === 'expense'
+          ? theme.gradients.expense
+          : safeRatio >= 1
+            ? theme.gradients.expense
+            : safeRatio >= 0.8
+              ? theme.gradients.warning
+              : theme.gradients.income;
 
   const fillStyle = useAnimatedStyle(() => ({
     width: `${progressWidth.value}%`,
@@ -76,15 +80,18 @@ export function ProgressBar({
     >
       <Animated.View
         style={[
-          styles.fill,
-          {
-            height,
-            borderRadius: radii.pill,
-            backgroundColor: fillColor,
-          },
+          styles.fillWrap,
+          { height, borderRadius: radii.pill },
           fillStyle,
         ]}
-      />
+      >
+        <LinearGradient
+          colors={gradientColors}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
     </View>
   );
 }
@@ -94,10 +101,10 @@ const styles = StyleSheet.create({
     width: '100%',
     overflow: 'hidden',
   },
-  fill: {
+  fillWrap: {
     position: 'absolute',
     left: 0,
     top: 0,
-    minWidth: 0,
+    overflow: 'hidden',
   },
 });

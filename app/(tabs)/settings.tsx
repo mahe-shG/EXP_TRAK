@@ -1,10 +1,24 @@
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import {
+  Bell,
+  ChevronRight,
+  Database,
+  Minus,
+  Plus,
+  Repeat,
+  Shield,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,15 +27,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppButton,
-  Card,
   Chip,
   ScreenContainer,
   Snackbar,
-  useTheme,
+  useAppTheme,
 } from '../../src/components';
-import type { AppTheme } from '../../src/constants/theme';
+import type { AppTheme, ThemeMode } from '../../src/constants/theme';
 import { layout, radii } from '../../src/constants/theme';
 import { getAiEvalSummary, type AiEvalSummary } from '../../src/db/aiLog';
 import { getSetting, setSetting, SETTING_KEYS } from '../../src/db/settings';
@@ -60,26 +74,56 @@ import {
 } from '../../src/services/security';
 import { formatINR } from '../../src/utils/money';
 
+const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'System' },
+];
+
 const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
   [
-    { label: '8:00 AM', hour: 8, minute: 0 },
-    { label: '1:00 PM', hour: 13, minute: 0 },
-    { label: '8:00 PM', hour: 20, minute: 0 },
-    { label: '9:00 PM', hour: 21, minute: 0 },
-    { label: '10:00 PM', hour: 22, minute: 0 },
+    { label: '8 AM', hour: 8, minute: 0 },
+    { label: '1 PM', hour: 13, minute: 0 },
+    { label: '8 PM', hour: 20, minute: 0 },
+    { label: '9 PM', hour: 21, minute: 0 },
+    { label: '10 PM', hour: 22, minute: 0 },
   ];
 
 const SNACKBAR_DURATION_MS = 2500;
 
 type DataAction = 'export-json' | 'restore-json' | 'export-csv' | null;
-
 type AiKeyAction = 'save' | 'clear' | null;
-
 type AiTestTone = 'testing' | 'success' | 'error';
 
 interface AiTestStatus {
   tone: AiTestTone;
   message: string;
+}
+
+function lightHaptic(): void {
+  if (Platform.OS === 'web') {
+    return;
+  }
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+    // Ignore on devices without haptics.
+  });
+}
+
+function MonoIcon({ Icon }: { Icon: LucideIcon }) {
+  const { theme } = useAppTheme();
+  return (
+    <View
+      style={[
+        staticStyles.iconChip,
+        {
+          backgroundColor: theme.colors.surfaceElevated,
+          borderColor: theme.colors.border,
+        },
+      ]}
+    >
+      <Icon size={17} color={theme.colors.textPrimary} strokeWidth={1.75} />
+    </View>
+  );
 }
 
 function formatBackupCounts(counts: BackupTableCounts): string {
@@ -116,11 +160,7 @@ function confirmRestoreBackup(
       )}\n\nThis cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel', onPress: () => finish(false) },
-        {
-          text: 'Restore',
-          style: 'destructive',
-          onPress: () => finish(true),
-        },
+        { text: 'Restore', style: 'destructive', onPress: () => finish(true) },
       ],
       { cancelable: true, onDismiss: () => finish(false) }
     );
@@ -134,26 +174,28 @@ function toHHMM(hour: number, minute: number): string {
 function formatTime12(hour: number, minute: number, padHour = false): string {
   const suffix = hour >= 12 ? 'PM' : 'AM';
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  const hourText = padHour
-    ? String(hour12).padStart(2, '0')
-    : String(hour12);
+  const hourText = padHour ? String(hour12).padStart(2, '0') : String(hour12);
   return `${hourText}:${String(minute).padStart(2, '0')} ${suffix}`;
 }
 
 function StepperButton({
-  label,
+  kind,
   accessibilityLabel,
   onPress,
 }: {
-  label: string;
+  kind: 'minus' | 'plus';
   accessibilityLabel: string;
   onPress: () => void;
 }) {
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
+  const Icon = kind === 'minus' ? Minus : Plus;
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        lightHaptic();
+        onPress();
+      }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
@@ -161,20 +203,19 @@ function StepperButton({
         {
           backgroundColor: theme.colors.surfaceElevated,
           borderColor: theme.colors.border,
-          opacity: pressed ? 0.7 : 1,
+          opacity: pressed ? 0.65 : 1,
         },
       ]}
     >
-      <Text style={[theme.typography.title, { color: theme.colors.textPrimary }]}>
-        {label}
-      </Text>
+      <Icon size={17} color={theme.colors.textPrimary} strokeWidth={2} />
     </Pressable>
   );
 }
 
 export default function SettingsScreen() {
   const db = useSQLiteContext();
-  const { theme } = useTheme();
+  const { theme, themeMode, setThemeMode } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [reminderEnabled, setReminderEnabled] = useState(false);
@@ -248,18 +289,15 @@ export default function SettingsScreen() {
       if (__DEV__) {
         console.warn('[Settings] Failed to load reminder settings', err);
       }
-      setInlineNotice('Could not load reminder settings. Pull back and try again.');
+      setInlineNotice('Could not load settings.');
     }
   }, [db, refreshStatus]);
 
   const refreshAiEvalSummary = useCallback(async () => {
     try {
-      const summary = await getAiEvalSummary(db);
-      setAiEvalSummary(summary);
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[Settings] Failed to load AI eval stats', err);
-      }
+      setAiEvalSummary(await getAiEvalSummary(db));
+    } catch {
+      // Ignore stats error.
     }
   }, [db]);
 
@@ -273,10 +311,8 @@ export default function SettingsScreen() {
       setAiModel(config.model);
       setHasSavedApiKey(storedKey !== null);
       await refreshAiEvalSummary();
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[Settings] Failed to load AI settings', err);
-      }
+    } catch {
+      // Ignore AI load error.
     }
   }, [db, refreshAiEvalSummary]);
 
@@ -297,25 +333,15 @@ export default function SettingsScreen() {
     return () => subscription.remove();
   }, [load, loadAiState]);
 
-  const handleDismissSnackbar = useCallback(() => {
-    setSnackbarMessage(null);
-  }, []);
-
   const handleExportJson = useCallback(async () => {
-    if (dataAction !== null) {
-      return;
-    }
+    if (dataAction !== null) return;
     setDataAction('export-json');
     try {
       const result = await exportBackupJson(db);
-      setSnackbarMessage(
-        result.shared
-          ? `Backup exported: ${result.fileName}`
-          : `Backup saved to cache: ${result.fileName}`
-      );
+      setSnackbarMessage(`Exported ${result.fileName}`);
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not export backup.'
+        err instanceof Error ? err.message : 'Export failed.'
       );
     } finally {
       setDataAction(null);
@@ -323,31 +349,23 @@ export default function SettingsScreen() {
   }, [dataAction, db]);
 
   const handleRestoreJson = useCallback(async () => {
-    if (dataAction !== null) {
-      return;
-    }
+    if (dataAction !== null) return;
     setDataAction('restore-json');
     try {
       const picked = await pickAndParseBackupJson();
-      if (!picked) {
-        return;
-      }
-
+      if (!picked) return;
       const confirmed = await confirmRestoreBackup(
         picked.fileName,
         picked.counts
       );
-      if (!confirmed) {
-        return;
-      }
-
+      if (!confirmed) return;
       await restoreBackupJson(db, picked.payload);
       await load();
       await loadAiState();
-      setSnackbarMessage(`Backup restored: ${picked.fileName}`);
+      setSnackbarMessage(`Restored ${picked.fileName}`);
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not restore backup.'
+        err instanceof Error ? err.message : 'Restore failed.'
       );
     } finally {
       setDataAction(null);
@@ -355,20 +373,14 @@ export default function SettingsScreen() {
   }, [dataAction, db, load, loadAiState]);
 
   const handleExportCsv = useCallback(async () => {
-    if (dataAction !== null) {
-      return;
-    }
+    if (dataAction !== null) return;
     setDataAction('export-csv');
     try {
       const result = await exportExpensesCsv(db);
-      setSnackbarMessage(
-        result.shared
-          ? `CSV exported: ${result.fileName}`
-          : `CSV saved to cache: ${result.fileName}`
-      );
+      setSnackbarMessage(`Exported ${result.fileName}`);
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not export CSV.'
+        err instanceof Error ? err.message : 'CSV export failed.'
       );
     } finally {
       setDataAction(null);
@@ -377,9 +389,8 @@ export default function SettingsScreen() {
 
   const handleToggle = useCallback(
     async (next: boolean) => {
-      if (toggleBusyRef.current) {
-        return;
-      }
+      if (toggleBusyRef.current) return;
+      lightHaptic();
       toggleBusyRef.current = true;
       setIsSaving(true);
       setInlineNotice(null);
@@ -393,39 +404,30 @@ export default function SettingsScreen() {
             const result = await refreshReminders(db);
             setRefreshReason(result.reason);
             setReminderEnabled(false);
-            setSnackbarMessage('Verify reminders in the installed APK');
+            setSnackbarMessage('Verify in installed APK');
           } else if (!perm.granted) {
             await setSetting(db, SETTING_KEYS.REMINDER_ENABLED, '0');
             setReminderEnabled(false);
             await refreshReminders(db);
-            setInlineNotice(
-              'Notifications are blocked for EXP TRAK. Allow them in Android Settings, then turn reminders on again.'
-            );
+            setInlineNotice('Notifications blocked in Android Settings.');
           } else {
             await setSetting(db, SETTING_KEYS.REMINDER_ENABLED, '1');
             setReminderEnabled(true);
             const result = await refreshReminders(db);
             setRefreshReason(result.reason);
-            setSnackbarMessage(
-              result.reason === 'expo_go'
-                ? 'Verify reminders in the installed APK'
-                : 'Reminders enabled'
-            );
+            setSnackbarMessage('Reminders enabled');
           }
         } else {
           await setSetting(db, SETTING_KEYS.REMINDER_ENABLED, '0');
           setReminderEnabled(false);
           const result = await refreshReminders(db);
           setRefreshReason(result.reason);
-          setSnackbarMessage('Reminders turned off');
+          setSnackbarMessage('Reminders off');
         }
-
         await refreshStatus();
       } catch (err) {
         setInlineNotice(
-          err instanceof Error
-            ? err.message
-            : 'Could not update reminders. Please try again.'
+          err instanceof Error ? err.message : 'Could not update reminders.'
         );
         await load();
       } finally {
@@ -438,9 +440,8 @@ export default function SettingsScreen() {
 
   const handleToggleAppLock = useCallback(
     async (next: boolean) => {
-      if (appLockBusyRef.current) {
-        return;
-      }
+      if (appLockBusyRef.current) return;
+      lightHaptic();
       appLockBusyRef.current = true;
       setIsSavingAppLock(true);
 
@@ -449,45 +450,27 @@ export default function SettingsScreen() {
           const capabilities = await getBiometricCapabilities();
           if (!capabilities.available) {
             setAppLockEnabled(false);
-            setSnackbarMessage(
-              capabilities.hasHardware
-                ? 'Set up fingerprint or face unlock in device settings first.'
-                : 'Biometric authentication is not available on this device.'
-            );
+            setSnackbarMessage('Set up biometrics or device PIN first.');
             return;
           }
-
           const result = await authenticateAppLock('Confirm app lock');
           if (!result.success) {
             setAppLockEnabled(false);
-            setSnackbarMessage(
-              result.error === 'user_cancel'
-                ? 'App lock was not enabled'
-                : 'Authentication failed. App lock was not enabled.'
-            );
+            setSnackbarMessage('App lock cancelled');
             return;
           }
-
           await setSetting(db, SETTING_KEYS.APP_LOCK_ENABLED, '1');
           setAppLockEnabled(true);
-          setSnackbarMessage('App lock enabled');
+          setSnackbarMessage('App lock on');
         } else {
           await setSetting(db, SETTING_KEYS.APP_LOCK_ENABLED, '0');
           setAppLockEnabled(false);
-          setSnackbarMessage('App lock disabled');
+          setSnackbarMessage('App lock off');
         }
       } catch (err) {
         setSnackbarMessage(
-          err instanceof Error
-            ? err.message
-            : 'Could not update app lock. Please try again.'
+          err instanceof Error ? err.message : 'App lock update failed.'
         );
-        try {
-          const value = await getSetting(db, SETTING_KEYS.APP_LOCK_ENABLED);
-          setAppLockEnabled(value === '1');
-        } catch {
-          // Keep the last known state if re-reading the setting also fails.
-        }
       } finally {
         appLockBusyRef.current = false;
         setIsSavingAppLock(false);
@@ -497,15 +480,9 @@ export default function SettingsScreen() {
   );
 
   const handleSaveApiKey = useCallback(async () => {
-    if (aiKeyBusyRef.current) {
-      return;
-    }
+    if (aiKeyBusyRef.current) return;
     const key = aiApiKeyInput.trim();
-    if (!key) {
-      setSnackbarMessage('Enter an API key first');
-      return;
-    }
-
+    if (!key) return;
     aiKeyBusyRef.current = true;
     setAiKeyAction('save');
     try {
@@ -513,10 +490,10 @@ export default function SettingsScreen() {
       setAiApiKeyInput('');
       setHasSavedApiKey(true);
       setAiTestStatus(null);
-      setSnackbarMessage('API key saved securely');
+      setSnackbarMessage('API key saved');
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not save API key.'
+        err instanceof Error ? err.message : 'Save failed.'
       );
     } finally {
       aiKeyBusyRef.current = false;
@@ -525,10 +502,7 @@ export default function SettingsScreen() {
   }, [aiApiKeyInput]);
 
   const handleClearApiKey = useCallback(async () => {
-    if (aiKeyBusyRef.current) {
-      return;
-    }
-
+    if (aiKeyBusyRef.current) return;
     aiKeyBusyRef.current = true;
     setAiKeyAction('clear');
     try {
@@ -539,7 +513,7 @@ export default function SettingsScreen() {
       setSnackbarMessage('API key cleared');
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not clear API key.'
+        err instanceof Error ? err.message : 'Clear failed.'
       );
     } finally {
       aiKeyBusyRef.current = false;
@@ -548,10 +522,7 @@ export default function SettingsScreen() {
   }, []);
 
   const handleSaveAiConfig = useCallback(async () => {
-    if (aiConfigBusyRef.current) {
-      return;
-    }
-
+    if (aiConfigBusyRef.current) return;
     aiConfigBusyRef.current = true;
     setIsSavingAiConfig(true);
     try {
@@ -565,7 +536,7 @@ export default function SettingsScreen() {
       setSnackbarMessage('AI settings saved');
     } catch (err) {
       setSnackbarMessage(
-        err instanceof Error ? err.message : 'Could not save AI settings.'
+        err instanceof Error ? err.message : 'Save failed.'
       );
     } finally {
       aiConfigBusyRef.current = false;
@@ -574,14 +545,10 @@ export default function SettingsScreen() {
   }, [aiBaseUrl, aiModel, db]);
 
   const handleTestAiConnection = useCallback(async () => {
-    if (aiTestBusyRef.current || aiConfigBusyRef.current) {
-      return;
-    }
-
+    if (aiTestBusyRef.current || aiConfigBusyRef.current) return;
     aiTestBusyRef.current = true;
     setIsTestingAi(true);
-    setAiTestStatus({ tone: 'testing', message: 'Testing AI connection…' });
-
+    setAiTestStatus({ tone: 'testing', message: 'Testing…' });
     try {
       const saved = await setAiConfig(db, {
         baseUrl: aiBaseUrl,
@@ -594,26 +561,18 @@ export default function SettingsScreen() {
       await refreshAiEvalSummary();
 
       if (result.ok) {
-        const parsed = result.parsed;
-        const detailParts = [
-          parsed.category,
-          formatINR(parsed.amountPaise),
-          parsed.paymentMode ? parsed.paymentMode.toUpperCase() : null,
-        ].filter((part): part is string => part !== null);
         setAiTestStatus({
           tone: 'success',
-          message: `Connected in ${result.latencyMs} ms · ${detailParts.join(' · ')}`,
+          message: `OK · ${result.latencyMs} ms · ${formatINR(result.parsed.amountPaise)}`,
         });
-        setSnackbarMessage(`AI connection OK (${result.latencyMs} ms)`);
       } else {
         setAiTestStatus({ tone: 'error', message: result.error });
-        setSnackbarMessage('AI connection test failed');
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Could not test AI connection.';
-      setAiTestStatus({ tone: 'error', message });
-      setSnackbarMessage(message);
+      setAiTestStatus({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Connection failed.',
+      });
     } finally {
       aiTestBusyRef.current = false;
       setIsTestingAi(false);
@@ -622,32 +581,25 @@ export default function SettingsScreen() {
 
   const draftTime = toHHMM(hour, minute);
   const isTimeDirty = draftTime !== savedTime;
-
   const savedParsed = useMemo(() => parseReminderTime(savedTime), [savedTime]);
 
   const handleSaveTime = useCallback(async () => {
-    if (saveTimeBusyRef.current || draftTime === savedTime) {
-      return;
-    }
+    if (saveTimeBusyRef.current || draftTime === savedTime) return;
     saveTimeBusyRef.current = true;
     setIsSavingTime(true);
     setInlineNotice(null);
-
     try {
       await setSetting(db, SETTING_KEYS.REMINDER_TIME, draftTime);
       setSavedTime(draftTime);
-
       if (reminderEnabled) {
         const result = await refreshReminders(db);
         setRefreshReason(result.reason);
       }
       await refreshStatus();
-      setSnackbarMessage('Reminder time updated');
+      setSnackbarMessage('Time updated');
     } catch (err) {
       setInlineNotice(
-        err instanceof Error
-          ? err.message
-          : 'Could not save the reminder time.'
+        err instanceof Error ? err.message : 'Failed to save time.'
       );
     } finally {
       saveTimeBusyRef.current = false;
@@ -656,42 +608,30 @@ export default function SettingsScreen() {
   }, [db, draftTime, reminderEnabled, refreshStatus, savedTime]);
 
   const handleSendTest = useCallback(async () => {
-    if (testBusyRef.current) {
-      return;
-    }
+    if (testBusyRef.current) return;
     testBusyRef.current = true;
     setIsSendingTest(true);
     setInlineNotice(null);
-
     try {
       const result = await sendTestNotification(db);
       if (result.sent) {
-        setSnackbarMessage('Test notification sent');
+        setSnackbarMessage('Test sent');
       } else if (result.reason === 'expo_go') {
         setRefreshReason('expo_go');
-        setSnackbarMessage('Verify test notifications in the installed APK');
+        setSnackbarMessage('Verify in installed APK');
       } else {
-        setInlineNotice(
-          'Notification permission denied. Enable notifications in Android Settings.'
-        );
+        setInlineNotice('Permission denied.');
       }
       await refreshStatus();
     } catch (err) {
       setInlineNotice(
-        err instanceof Error
-          ? err.message
-          : 'Could not send a test notification.'
+        err instanceof Error ? err.message : 'Test notification failed.'
       );
-      await refreshStatus();
     } finally {
       testBusyRef.current = false;
       setIsSendingTest(false);
     }
   }, [db, refreshStatus]);
-
-  const handleOpenAppSettings = useCallback(() => {
-    void Linking.openSettings();
-  }, []);
 
   const adjustHour = useCallback((delta: number) => {
     setHour((prev) => (prev + delta + 24) % 24);
@@ -712,62 +652,26 @@ export default function SettingsScreen() {
     permission?.status === 'expo_go' || refreshReason === 'expo_go';
   const effectiveReminderEnabled = isExpoGo ? false : reminderEnabled;
 
-  const permissionLabel = isExpoGo
+  const permLabel = isExpoGo
     ? 'Expo Go'
-    : !permission
-      ? 'Not set'
-      : permission.granted
-        ? 'Allowed'
-        : permission.status === 'undetermined'
-          ? 'Not set'
-          : 'Blocked';
+    : permission?.granted
+      ? 'Allowed'
+      : permission?.status === 'undetermined' || !permission
+        ? 'Not set'
+        : 'Blocked';
 
-  const permissionColor = isExpoGo
-    ? theme.colors.info
-    : permissionLabel === 'Allowed'
+  const permColor =
+    permLabel === 'Allowed'
       ? theme.colors.income
-      : permissionLabel === 'Blocked'
+      : permLabel === 'Blocked'
         ? theme.colors.danger
         : theme.colors.textSecondary;
 
-  const scheduledSummary = useMemo(() => {
-    if (isExpoGo) {
-      return 'Verify in the installed APK';
-    }
-    if (!debug) {
-      return 'Checking scheduled reminders…';
-    }
-    if (debug.total === 0) {
-      return 'No reminders scheduled';
-    }
-
-    const parts: string[] = [];
-    if (debug.hasDaily) {
-      parts.push('1 daily reminder');
-    }
-    if (debug.dueCount > 0) {
-      parts.push(
-        `${debug.dueCount} due-date reminder${debug.dueCount === 1 ? '' : 's'}`
-      );
-    }
-    if (parts.length === 0) {
-      parts.push(
-        `${debug.total} notification${debug.total === 1 ? '' : 's'}`
-      );
-    }
-    return `${parts.join(' + ')} scheduled`;
-  }, [debug, isExpoGo]);
-
-  const reminderSubtitle = `${formatTime12(
-    savedParsed.hour,
-    savedParsed.minute
-  )} daily + 9:00 AM lend due dates`;
-
-  const permissionWarning =
-    !isExpoGo && reminderEnabled && permission && !permission.granted
-      ? 'Notifications are blocked for EXP TRAK. Allow them in Android Settings to receive reminders.'
-      : null;
-  const noticeMessage = inlineNotice ?? permissionWarning;
+  const scheduledText = isExpoGo
+    ? 'Verify in APK'
+    : !debug || debug.total === 0
+      ? 'None scheduled'
+      : `${debug.hasDaily ? '1 daily' : '0 daily'} · ${debug.dueCount} due`;
 
   const canClearApiKey = hasSavedApiKey || aiApiKeyInput.length > 0;
   const aiKeyBusy = aiKeyAction !== null;
@@ -776,289 +680,103 @@ export default function SettingsScreen() {
       ? theme.colors.income
       : aiTestStatus?.tone === 'error'
         ? theme.colors.danger
-        : theme.colors.info;
+        : theme.colors.textSecondary;
+
   const aiStats = [
     { label: 'Total', value: aiEvalSummary?.total ?? 0 },
-    { label: 'Accepted', value: aiEvalSummary?.accepted ?? 0 },
+    { label: 'OK', value: aiEvalSummary?.accepted ?? 0 },
     { label: 'Edited', value: aiEvalSummary?.edited ?? 0 },
-    { label: 'Errors', value: aiEvalSummary?.errorCount ?? 0 },
-    { label: 'Avg ms', value: aiEvalSummary?.avgLatencyMs ?? 0 },
+    { label: 'Err', value: aiEvalSummary?.errorCount ?? 0 },
+    { label: 'ms', value: aiEvalSummary?.avgLatencyMs ?? 0 },
   ];
 
+  const switchTrack = {
+    false: theme.colors.surfaceElevated,
+    true: theme.colors.accent,
+  };
+  const switchThumb = theme.isDark ? '#000000' : '#FFFFFF';
+
   return (
-    <ScreenContainer
-      padded={false}
-      edges={['left', 'right']}
-      keyboardAware
-    >
+    <ScreenContainer padded={false} edges={['left', 'right']} keyboardAware>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 16) + 32 },
+        ]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>Daily &amp; Due-Date Reminders</Text>
-
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleTextCol}>
-              <Text style={styles.rowTitle}>Reminders</Text>
-              <Text style={styles.rowSubtitle}>{reminderSubtitle}</Text>
-            </View>
-            <View style={styles.switchWrap}>
-              <Switch
-                value={effectiveReminderEnabled}
-                onValueChange={handleToggle}
-                disabled={isSaving}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                trackColor={{
-                  false: theme.colors.surfaceElevated,
-                  true: theme.colors.accent,
-                }}
-                thumbColor={
-                  effectiveReminderEnabled
-                    ? theme.colors.onAccent
-                    : theme.colors.textSecondary
-                }
-                ios_backgroundColor={theme.colors.surfaceElevated}
-                accessibilityLabel="Reminders"
-              />
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.statusRow}>
-            <View
-              style={[
-                styles.permissionBadge,
-                {
-                  backgroundColor: theme.colors.surfaceElevated,
-                  borderColor: permissionColor,
-                },
-              ]}
-            >
-              <Text
-                style={[theme.typography.badge, { color: permissionColor }]}
-              >
-                {permissionLabel}
-              </Text>
-            </View>
-            <Text style={styles.statusText}>{scheduledSummary}</Text>
-          </View>
-
-          {isExpoGo ? (
-            <View style={styles.helperBox}>
-              <Text style={styles.helperText}>
-                Expo Go can't create Android notification channels. Notification
-                channels and background reminders should be verified in the
-                installed APK.
-              </Text>
-            </View>
-          ) : null}
-
-          <Text style={styles.sectionLabel}>Reminder time</Text>
-          <Text style={styles.timeDisplay}>
-            {formatTime12(hour, minute, true)}
-          </Text>
-          <Text style={styles.timeHint}>
-            Tap a preset or fine-tune below, then Save Time.
-          </Text>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.presetScroll}
-            keyboardShouldPersistTaps="handled"
-          >
-            {TIME_PRESETS.map((preset) => (
-              <Chip
-                key={preset.label}
-                label={preset.label}
-                active={hour === preset.hour && minute === preset.minute}
+        {/* APPEARANCE */}
+        <Text style={styles.sectionHeading}>APPEARANCE</Text>
+        <View style={styles.segmentedBar}>
+          {THEME_OPTIONS.map((opt) => {
+            const active = themeMode === opt.value;
+            return (
+              <Pressable
+                key={opt.value}
                 onPress={() => {
-                  setHour(preset.hour);
-                  setMinute(preset.minute);
+                  lightHaptic();
+                  setThemeMode(opt.value);
                 }}
-              />
-            ))}
-          </ScrollView>
-
-          <View style={styles.stepperBlock}>
-            <View style={styles.stepperRow}>
-              <Text style={styles.stepperLabel}>Hour</Text>
-              <View style={styles.stepperControls}>
-                <StepperButton
-                  label="−"
-                  accessibilityLabel="Decrease hour"
-                  onPress={() => adjustHour(-1)}
-                />
-                <Text style={styles.stepperValue}>
-                  {String(hour).padStart(2, '0')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.segmentBtn,
+                  active && { backgroundColor: theme.colors.accent },
+                ]}
+              >
+                <Text
+                  style={[
+                    theme.typography.badge,
+                    {
+                      color: active
+                        ? theme.colors.onAccent
+                        : theme.colors.textSecondary,
+                      fontFamily: active
+                        ? theme.fonts.bold
+                        : theme.fonts.medium,
+                    },
+                  ]}
+                >
+                  {opt.label}
                 </Text>
-                <StepperButton
-                  label="+"
-                  accessibilityLabel="Increase hour"
-                  onPress={() => adjustHour(1)}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* AI ASSISTANT */}
+        <Text style={styles.sectionHeading}>AI ASSISTANT</Text>
+        <View style={styles.group}>
+          <View style={styles.rowHeader}>
+            <MonoIcon Icon={Sparkles} />
+            <View style={styles.flex1}>
+              <Text style={styles.rowTitle}>Provider Key</Text>
+              <Text style={styles.rowSubtitle}>Encrypted on device</Text>
+            </View>
+            {hasSavedApiKey ? (
+              <LinearGradient
+                colors={theme.gradients.aiSignature}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.aiReadyBadge}
+              >
+                <Text style={styles.aiReadyBadgeText}>Ready</Text>
+              </LinearGradient>
+            ) : (
+              <View style={styles.statusInline}>
+                <View
+                  style={[
+                    styles.statusDot,
+                    { backgroundColor: theme.colors.textMuted },
+                  ]}
                 />
+                <Text style={styles.statusLabel}>Unset</Text>
               </View>
-            </View>
-
-            <View style={styles.stepperRow}>
-              <Text style={styles.stepperLabel}>Minute</Text>
-              <View style={styles.stepperControls}>
-                <StepperButton
-                  label="−"
-                  accessibilityLabel="Decrease minute"
-                  onPress={() => adjustMinute(-1)}
-                />
-                <Text style={styles.stepperValue}>
-                  {String(minute).padStart(2, '0')}
-                </Text>
-                <StepperButton
-                  label="+"
-                  accessibilityLabel="Increase minute"
-                  onPress={() => adjustMinute(1)}
-                />
-              </View>
-            </View>
+            )}
           </View>
 
-          <AppButton
-            label="Save Time"
-            onPress={handleSaveTime}
-            disabled={!isTimeDirty}
-            loading={isSavingTime}
-            style={styles.fullWidthButton}
-          />
-
-          {noticeMessage ? (
-            <View style={styles.noticeBox}>
-              <Text style={styles.noticeText}>{noticeMessage}</Text>
-              {permission && !permission.granted ? (
-                <AppButton
-                  label="Open App Settings"
-                  variant="secondary"
-                  onPress={handleOpenAppSettings}
-                  style={styles.noticeButton}
-                />
-              ) : null}
-            </View>
-          ) : null}
-
-          <AppButton
-            label="Send test notification"
-            variant="secondary"
-            onPress={handleSendTest}
-            loading={isSendingTest}
-            style={styles.fullWidthButton}
-          />
-          <Text style={styles.testHint}>
-            {isExpoGo
-              ? 'Test notifications should be verified in the installed APK.'
-              : 'Fires a notification right away with the live reminder text.'}
-          </Text>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>Battery reliability</Text>
-          <Text style={styles.batteryIntro}>
-            Android may silently stop reminders. Check these once:
-          </Text>
-
-          <View style={styles.bulletRow}>
-            <Text style={styles.bullet}>•</Text>
-            <Text style={styles.bulletText}>
-              Allow background battery usage: Settings → Apps → EXP TRAK → App
-              battery usage → Unrestricted (tap the label, not just the toggle).
-            </Text>
-          </View>
-          <View style={styles.bulletRow}>
-            <Text style={styles.bullet}>•</Text>
-            <Text style={styles.bulletText}>
-              Android pauses scheduled alerts if you Force stop the app. Reopen
-              EXP TRAK to restore them.
-            </Text>
-          </View>
-          <View style={styles.bulletRow}>
-            <Text style={styles.bullet}>•</Text>
-            <Text style={styles.bulletText}>
-              Reminders use best-effort timing (no invasive alarm permission),
-              so delivery can drift by a few minutes in Doze mode.
-            </Text>
-          </View>
-
-          <AppButton
-            label="Open Android App Settings"
-            variant="secondary"
-            onPress={handleOpenAppSettings}
-            style={styles.fullWidthButton}
-          />
-        </Card>
-
-        <Card style={styles.card}>
-          <Pressable
-            onPress={() => router.push('/recurring')}
-            accessibilityRole="button"
-            accessibilityLabel="Recurring rules"
-            accessibilityHint="Opens recurring expense and income rules"
-            style={({ pressed }) => [
-              styles.linkRow,
-              { opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <View style={styles.linkTextCol}>
-              <Text style={styles.rowTitle}>Recurring rules</Text>
-              <Text style={styles.rowSubtitle}>
-                Monthly expense and income templates
-              </Text>
-            </View>
-            <Text style={styles.chevron}>›</Text>
-          </Pressable>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>Security</Text>
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleTextCol}>
-              <Text style={styles.rowTitle}>App Lock</Text>
-              <Text style={styles.rowSubtitle}>
-                Require biometric or device PIN unlock on launch and after 30
-                seconds in the background.
-              </Text>
-            </View>
-            <View style={styles.switchWrap}>
-              <Switch
-                value={appLockEnabled}
-                onValueChange={handleToggleAppLock}
-                disabled={isSavingAppLock}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                trackColor={{
-                  false: theme.colors.surfaceElevated,
-                  true: theme.colors.accent,
-                }}
-                thumbColor={
-                  appLockEnabled
-                    ? theme.colors.onAccent
-                    : theme.colors.textSecondary
-                }
-                ios_backgroundColor={theme.colors.surfaceElevated}
-                accessibilityLabel="App lock"
-              />
-            </View>
-          </View>
-          <Text style={styles.securityHint}>
-            Turning this on asks for authentication once to confirm it works.
-          </Text>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>AI Assistant</Text>
-          <Text style={styles.dataHint}>
-            Connect any OpenAI-compatible chat completions provider. The API
-            key is stored only in encrypted device secure storage.
-          </Text>
-
-          <Text style={styles.inputLabel}>API key</Text>
           <TextInput
             value={aiApiKeyInput}
             onChangeText={setAiApiKeyInput}
@@ -1066,30 +784,13 @@ export default function SettingsScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             editable={!aiKeyBusy}
-            placeholder={
-              hasSavedApiKey
-                ? 'Saved securely — enter a new key to replace'
-                : 'Paste API key'
-            }
-            placeholderTextColor={theme.colors.textSecondary}
+            placeholder={hasSavedApiKey ? 'Replace API key' : 'API key'}
+            placeholderTextColor={theme.colors.textMuted}
             accessibilityLabel="AI API key"
-            style={styles.textInput}
+            style={styles.input}
           />
-          <Text
-            style={[
-              styles.keyStatusText,
-              {
-                color: hasSavedApiKey
-                  ? theme.colors.income
-                  : theme.colors.textSecondary,
-              },
-            ]}
-          >
-            {hasSavedApiKey
-              ? 'API key saved securely on this device'
-              : 'No API key saved'}
-          </Text>
-          <View style={styles.buttonRow}>
+
+          <View style={styles.btnRow}>
             <AppButton
               label="Save Key"
               onPress={handleSaveApiKey}
@@ -1098,19 +799,18 @@ export default function SettingsScreen() {
                 aiKeyBusy ||
                 (aiKeyAction === null && aiApiKeyInput.trim().length === 0)
               }
-              style={styles.rowButton}
+              style={styles.flex1}
             />
             <AppButton
-              label="Clear Key"
+              label="Clear"
               variant="secondary"
               onPress={handleClearApiKey}
               loading={aiKeyAction === 'clear'}
               disabled={aiKeyBusy || (aiKeyAction === null && !canClearApiKey)}
-              style={styles.rowButton}
+              style={styles.flex1}
             />
           </View>
 
-          <Text style={styles.inputLabel}>Base URL</Text>
           <TextInput
             value={aiBaseUrl}
             onChangeText={setAiBaseUrl}
@@ -1119,12 +819,11 @@ export default function SettingsScreen() {
             keyboardType="url"
             editable={!isSavingAiConfig && !isTestingAi}
             placeholder={DEFAULT_AI_BASE_URL}
-            placeholderTextColor={theme.colors.textSecondary}
+            placeholderTextColor={theme.colors.textMuted}
             accessibilityLabel="AI base URL"
-            style={styles.textInput}
+            style={styles.input}
           />
 
-          <Text style={styles.inputLabel}>Model name</Text>
           <TextInput
             value={aiModel}
             onChangeText={setAiModel}
@@ -1132,110 +831,272 @@ export default function SettingsScreen() {
             autoCorrect={false}
             editable={!isSavingAiConfig && !isTestingAi}
             placeholder={DEFAULT_AI_MODEL}
-            placeholderTextColor={theme.colors.textSecondary}
+            placeholderTextColor={theme.colors.textMuted}
             accessibilityLabel="AI model name"
-            style={styles.textInput}
+            style={styles.input}
           />
-          <Text style={styles.aiHint}>
-            The chat completions path is appended automatically. Works with
-            OpenAI, OpenRouter, Groq, Gemini OpenAI-compatible endpoints, and
-            others.
-          </Text>
 
-          <AppButton
-            label="Save AI Settings"
-            variant="secondary"
-            onPress={handleSaveAiConfig}
-            loading={isSavingAiConfig}
-            disabled={isSavingAiConfig || isTestingAi}
-            style={styles.fullWidthButton}
-          />
-          <AppButton
-            label="Test AI Connection"
-            onPress={handleTestAiConnection}
-            loading={isTestingAi}
-            disabled={isTestingAi || isSavingAiConfig}
-            style={styles.fullWidthButton}
-          />
+          <View style={styles.btnRow}>
+            <AppButton
+              label="Save"
+              variant="secondary"
+              onPress={handleSaveAiConfig}
+              loading={isSavingAiConfig}
+              disabled={isSavingAiConfig || isTestingAi}
+              style={styles.flex1}
+            />
+            <AppButton
+              label="Test"
+              onPress={handleTestAiConnection}
+              loading={isTestingAi}
+              disabled={isTestingAi || isSavingAiConfig}
+              style={styles.flex1}
+            />
+          </View>
 
           {aiTestStatus ? (
-            <View
-              style={[
-                styles.aiStatusBox,
-                {
-                  backgroundColor: theme.colors.surfaceElevated,
-                  borderColor: aiTestColor,
-                },
-              ]}
-            >
-              <Text style={[styles.aiStatusText, { color: aiTestColor }]}>
-                {aiTestStatus.message}
-              </Text>
-            </View>
+            <Text style={[styles.inlineStatus, { color: aiTestColor }]}>
+              {aiTestStatus.message}
+            </Text>
           ) : null}
 
-          <Text style={styles.aiStatsTitle}>AI log stats</Text>
-          <View style={styles.aiStatsRow}>
-            {aiStats.map((stat) => (
-              <View
-                key={stat.label}
-                style={[
-                  styles.aiStat,
-                  {
-                    backgroundColor: theme.colors.surfaceElevated,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-                accessibilityLabel={`${stat.label}: ${stat.value}`}
-              >
-                <Text style={styles.aiStatValue}>{stat.value}</Text>
-                <Text style={styles.aiStatLabel}>{stat.label}</Text>
+          <View style={styles.statsStrip}>
+            {aiStats.map((s) => (
+              <View key={s.label} style={styles.statCell}>
+                <Text style={styles.statVal}>{s.value}</Text>
+                <Text style={styles.statLbl}>{s.label}</Text>
               </View>
             ))}
           </View>
-        </Card>
+        </View>
 
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>Data &amp; Backup</Text>
-          <Text style={styles.dataHint}>
-            JSON backups include all app data and can be restored on this
-            device. CSV exports expenses only, with amounts in rupees.
+        {/* BUDGETS & RECURRING */}
+        <Text style={styles.sectionHeading}>AUTOMATION</Text>
+        <View style={styles.groupFlat}>
+          <Pressable
+            onPress={() => {
+              lightHaptic();
+              router.push('/recurring');
+            }}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}
+          >
+            <MonoIcon Icon={Repeat} />
+            <View style={styles.flex1}>
+              <Text style={styles.rowTitle}>Recurring Rules</Text>
+              <Text style={styles.rowSubtitle}>Monthly templates</Text>
+            </View>
+            <ChevronRight
+              size={18}
+              color={theme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
+          </Pressable>
+        </View>
+
+        {/* NOTIFICATIONS */}
+        <Text style={styles.sectionHeading}>NOTIFICATIONS</Text>
+        <View style={styles.group}>
+          <View style={styles.rowHeader}>
+            <MonoIcon Icon={Bell} />
+            <View style={styles.flex1}>
+              <Text style={styles.rowTitle}>Daily Reminders</Text>
+              <Text style={styles.rowSubtitle}>
+                {formatTime12(savedParsed.hour, savedParsed.minute)} · 9 AM due
+              </Text>
+            </View>
+            <Switch
+              value={effectiveReminderEnabled}
+              onValueChange={handleToggle}
+              disabled={isSaving}
+              trackColor={switchTrack}
+              thumbColor={
+                effectiveReminderEnabled
+                  ? switchThumb
+                  : theme.colors.textSecondary
+              }
+              accessibilityLabel="Reminders"
+            />
+          </View>
+
+          <View style={styles.statusInlineRow}>
+            <View style={[styles.statusDot, { backgroundColor: permColor }]} />
+            <Text style={[styles.statusLabel, { color: permColor }]}>
+              {permLabel}
+            </Text>
+            <Text style={styles.rowSubtitle}>· {scheduledText}</Text>
+          </View>
+
+          <Text style={styles.timeDisplay}>
+            {formatTime12(hour, minute, true)}
           </Text>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.presetRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {TIME_PRESETS.map((preset) => (
+              <Chip
+                key={preset.label}
+                label={preset.label}
+                active={hour === preset.hour && minute === preset.minute}
+                onPress={() => {
+                  lightHaptic();
+                  setHour(preset.hour);
+                  setMinute(preset.minute);
+                }}
+              />
+            ))}
+          </ScrollView>
+
+          <View style={styles.stepperRow}>
+            <Text style={styles.rowSubtitle}>Hour</Text>
+            <View style={styles.stepperControls}>
+              <StepperButton
+                kind="minus"
+                accessibilityLabel="Decrease hour"
+                onPress={() => adjustHour(-1)}
+              />
+              <Text style={styles.stepperValue}>
+                {String(hour).padStart(2, '0')}
+              </Text>
+              <StepperButton
+                kind="plus"
+                accessibilityLabel="Increase hour"
+                onPress={() => adjustHour(1)}
+              />
+            </View>
+          </View>
+
+          <View style={styles.stepperRow}>
+            <Text style={styles.rowSubtitle}>Minute</Text>
+            <View style={styles.stepperControls}>
+              <StepperButton
+                kind="minus"
+                accessibilityLabel="Decrease minute"
+                onPress={() => adjustMinute(-1)}
+              />
+              <Text style={styles.stepperValue}>
+                {String(minute).padStart(2, '0')}
+              </Text>
+              <StepperButton
+                kind="plus"
+                accessibilityLabel="Increase minute"
+                onPress={() => adjustMinute(1)}
+              />
+            </View>
+          </View>
+
+          <View style={styles.btnRow}>
+            <AppButton
+              label="Save Time"
+              onPress={handleSaveTime}
+              disabled={!isTimeDirty}
+              loading={isSavingTime}
+              style={styles.flex1}
+            />
+            <AppButton
+              label="Test"
+              variant="secondary"
+              onPress={handleSendTest}
+              loading={isSendingTest}
+              style={styles.flex1}
+            />
+          </View>
+
+          {inlineNotice ? (
+            <Text style={[styles.inlineStatus, { color: theme.colors.danger }]}>
+              {inlineNotice}
+            </Text>
+          ) : null}
+
+          <Pressable
+            onPress={() => {
+              lightHaptic();
+              void Linking.openSettings();
+            }}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.linkFooterRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.rowSubtitle}>Android App Settings</Text>
+            <ChevronRight
+              size={16}
+              color={theme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
+          </Pressable>
+        </View>
+
+        {/* DATA & BACKUP */}
+        <Text style={styles.sectionHeading}>DATA &amp; BACKUP</Text>
+        <View style={styles.group}>
+          <View style={styles.rowHeader}>
+            <MonoIcon Icon={Database} />
+            <View style={styles.flex1}>
+              <Text style={styles.rowTitle}>Local Storage</Text>
+              <Text style={styles.rowSubtitle}>JSON backup · CSV export</Text>
+            </View>
+          </View>
           <AppButton
             label="Export JSON Backup"
             onPress={handleExportJson}
             loading={dataAction === 'export-json'}
             disabled={dataAction !== null}
-            style={styles.fullWidthButton}
           />
-          <AppButton
-            label="Restore JSON Backup"
-            variant="secondary"
-            onPress={handleRestoreJson}
-            loading={dataAction === 'restore-json'}
-            disabled={dataAction !== null}
-            style={styles.fullWidthButton}
-          />
-          <AppButton
-            label="Export Expenses CSV"
-            variant="secondary"
-            onPress={handleExportCsv}
-            loading={dataAction === 'export-csv'}
-            disabled={dataAction !== null}
-            style={styles.fullWidthButton}
-          />
-        </Card>
+          <View style={styles.btnRow}>
+            <AppButton
+              label="Restore JSON"
+              variant="secondary"
+              onPress={handleRestoreJson}
+              loading={dataAction === 'restore-json'}
+              disabled={dataAction !== null}
+              style={styles.flex1}
+            />
+            <AppButton
+              label="Export CSV"
+              variant="secondary"
+              onPress={handleExportCsv}
+              loading={dataAction === 'export-csv'}
+              disabled={dataAction !== null}
+              style={styles.flex1}
+            />
+          </View>
+        </View>
 
-        <Text style={styles.footerNote}>
-          API keys stay in encrypted device storage.
-        </Text>
+        {/* SECURITY */}
+        <Text style={styles.sectionHeading}>SECURITY</Text>
+        <View style={styles.groupFlat}>
+          <View style={styles.listRow}>
+            <MonoIcon Icon={Shield} />
+            <View style={styles.flex1}>
+              <Text style={styles.rowTitle}>App Lock</Text>
+              <Text style={styles.rowSubtitle}>Biometric or PIN</Text>
+            </View>
+            <Switch
+              value={appLockEnabled}
+              onValueChange={handleToggleAppLock}
+              disabled={isSavingAppLock}
+              trackColor={switchTrack}
+              thumbColor={
+                appLockEnabled ? switchThumb : theme.colors.textSecondary
+              }
+              accessibilityLabel="App lock"
+            />
+          </View>
+        </View>
       </ScrollView>
 
       <Snackbar
         visible={snackbarMessage !== null}
         message={snackbarMessage ?? ''}
-        onDismiss={handleDismissSnackbar}
+        onDismiss={() => setSnackbarMessage(null)}
         durationMs={SNACKBAR_DURATION_MS}
+        bottomOffset={16}
       />
     </ScreenContainer>
   );
@@ -1245,121 +1106,162 @@ function createStyles(theme: AppTheme) {
   const { colors, spacing, radii, typography, layout } = theme;
 
   return StyleSheet.create({
+    flex1: {
+      flex: 1,
+    },
     scroll: {
       flex: 1,
     },
     scrollContent: {
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.lg,
-      paddingBottom: layout.bottomListPadding,
+      paddingTop: spacing.xs,
     },
-    card: {
-      marginBottom: spacing.lg,
+    pressed: {
+      opacity: 0.65,
     },
-    cardTitle: {
-      ...typography.section,
-      color: colors.textPrimary,
-      marginBottom: spacing.md,
+    sectionHeading: {
+      ...typography.sectionLabel,
+      color: colors.textSecondary,
+      marginTop: spacing.xl,
+      marginBottom: spacing.sm,
+      paddingHorizontal: 2,
     },
-    toggleRow: {
-      minHeight: layout.minTouchTarget,
+    segmentedBar: {
+      flexDirection: 'row',
+      backgroundColor: colors.surface,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 3,
+      gap: 3,
+    },
+    segmentBtn: {
+      flex: 1,
+      minHeight: 44,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    group: {
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
+    },
+    groupFlat: {
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    rowHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
+      minHeight: layout.minTouchTarget,
     },
-    toggleTextCol: {
-      flex: 1,
+    listRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      minHeight: layout.minTouchTarget,
+      paddingVertical: 14,
     },
     rowTitle: {
       ...typography.body,
-      fontWeight: '600',
+      fontFamily: theme.fonts.semiBold,
       color: colors.textPrimary,
     },
     rowSubtitle: {
       ...typography.meta,
       color: colors.textSecondary,
-      marginTop: 2,
+      marginTop: 1,
     },
-    switchWrap: {
-      minWidth: layout.minTouchTarget,
-      minHeight: layout.minTouchTarget,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    divider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
-      marginVertical: spacing.md,
-    },
-    statusRow: {
+    statusInline: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
+      gap: 6,
     },
-    permissionBadge: {
-      minHeight: 28,
-      paddingHorizontal: spacing.sm,
-      borderRadius: radii.pill,
-      borderWidth: 1,
+    statusInlineRow: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
+      gap: 6,
     },
-    statusText: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      flex: 1,
+    statusDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
     },
-    helperBox: {
-      marginTop: spacing.md,
-      padding: spacing.md,
-      borderRadius: radii.control,
-      borderWidth: 1,
-      borderColor: colors.info,
-      backgroundColor: colors.surfaceElevated,
-    },
-    helperText: {
-      ...typography.meta,
-      color: colors.info,
-    },
-    sectionLabel: {
+    statusLabel: {
       ...typography.badge,
       color: colors.textSecondary,
-      marginTop: spacing.lg,
-      marginBottom: spacing.xs,
+    },
+    aiReadyBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: radii.pill,
+    },
+    aiReadyBadgeText: {
+      ...typography.badge,
+      color: '#FFFFFF',
+      fontSize: 11,
+    },
+    input: {
+      ...typography.body,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      color: colors.textPrimary,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    btnRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    inlineStatus: {
+      ...typography.meta,
+    },
+    statsStrip: {
+      flexDirection: 'row',
+      borderTopWidth: 1,
+      borderColor: colors.border,
+      paddingTop: spacing.md,
+    },
+    statCell: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    statVal: {
+      ...typography.section,
+      ...typography.numeric,
+      color: colors.textPrimary,
+    },
+    statLbl: {
+      ...typography.badge,
+      color: colors.textMuted,
+      fontSize: 10,
     },
     timeDisplay: {
       ...typography.hero,
       color: colors.textPrimary,
     },
-    timeHint: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginTop: 2,
-    },
-    presetScroll: {
+    presetRow: {
       gap: spacing.sm,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.sm,
-    },
-    stepperBlock: {
-      marginTop: spacing.sm,
-      gap: spacing.xs,
     },
     stepperRow: {
       minHeight: layout.minTouchTarget,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    stepperLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
     },
     stepperControls: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
+      gap: spacing.sm,
     },
     stepperValue: {
       ...typography.section,
@@ -1368,156 +1270,27 @@ function createStyles(theme: AppTheme) {
       minWidth: 32,
       textAlign: 'center',
     },
-    fullWidthButton: {
-      marginTop: spacing.md,
-    },
-    noticeBox: {
-      marginTop: spacing.md,
-      padding: spacing.md,
-      borderRadius: radii.control,
-      borderWidth: 1,
-      borderColor: colors.danger,
-      backgroundColor: colors.surfaceElevated,
-    },
-    noticeText: {
-      ...typography.meta,
-      color: colors.danger,
-    },
-    noticeButton: {
-      marginTop: spacing.sm,
-    },
-    testHint: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginTop: spacing.sm,
-    },
-    batteryIntro: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginBottom: spacing.sm,
-    },
-    bulletRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.sm,
-      marginBottom: spacing.sm,
-    },
-    bullet: {
-      ...typography.body,
-      color: colors.accent,
-      lineHeight: 20,
-    },
-    bulletText: {
-      ...typography.meta,
-      color: colors.textPrimary,
-      flex: 1,
-      lineHeight: 20,
-    },
-    linkRow: {
+    linkFooterRow: {
       minHeight: layout.minTouchTarget,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-    },
-    linkTextCol: {
-      flex: 1,
-    },
-    chevron: {
-      ...typography.title,
-      color: colors.textSecondary,
-    },
-    dataHint: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginBottom: spacing.sm,
-    },
-    securityHint: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginTop: spacing.sm,
-    },
-    inputLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      marginTop: spacing.md,
-      marginBottom: spacing.xs,
-    },
-    textInput: {
-      ...typography.body,
-      minHeight: layout.minTouchTarget,
-      borderRadius: radii.control,
-      borderWidth: 1,
+      borderTopWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.surfaceElevated,
-      color: colors.textPrimary,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      textAlignVertical: 'center',
-    },
-    keyStatusText: {
-      ...typography.meta,
-      marginTop: spacing.xs,
-    },
-    buttonRow: {
       flexDirection: 'row',
-      gap: spacing.sm,
-      marginTop: spacing.md,
-    },
-    rowButton: {
-      flex: 1,
-    },
-    aiHint: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginTop: spacing.sm,
-    },
-    aiStatusBox: {
-      marginTop: spacing.md,
-      padding: spacing.md,
-      borderRadius: radii.control,
-      borderWidth: 1,
-    },
-    aiStatusText: {
-      ...typography.meta,
-    },
-    aiStatsTitle: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      marginTop: spacing.lg,
-      marginBottom: spacing.xs,
-    },
-    aiStatsRow: {
-      flexDirection: 'row',
-      gap: spacing.xs,
-    },
-    aiStat: {
-      flex: 1,
-      minHeight: layout.minTouchTarget,
       alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.xs,
-      borderRadius: radii.control,
-      borderWidth: StyleSheet.hairlineWidth,
-    },
-    aiStatValue: {
-      ...typography.section,
-      ...typography.numeric,
-      color: colors.textPrimary,
-    },
-    aiStatLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      textAlign: 'center',
-    },
-    footerNote: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      textAlign: 'center',
+      justifyContent: 'space-between',
+      paddingTop: spacing.sm,
     },
   });
 }
 
 const staticStyles = StyleSheet.create({
+  iconChip: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   stepperButton: {
     width: layout.minTouchTarget,
     height: layout.minTouchTarget,

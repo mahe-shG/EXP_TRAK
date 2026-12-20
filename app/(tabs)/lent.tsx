@@ -1,25 +1,35 @@
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { Plus } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AmountText,
   AppButton,
-  Card,
-  Chip,
   EmptyState,
+  ProgressBar,
   ScreenContainer,
-  useTheme,
+  useAppTheme,
 } from '../../src/components';
-import { layout, radii, spacing, typography } from '../../src/constants/theme';
+import { layout, radii, spacing } from '../../src/constants/theme';
 import {
   getPendingTotals,
   listLendsByPerson,
@@ -28,12 +38,14 @@ import {
 } from '../../src/db/lends';
 import { formatDisplayDate } from '../../src/utils/dates';
 
-type LentFilter = 'active' | 'overdue' | 'all';
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+type LentFilter = 'lent' | 'borrowed' | 'settled';
 
 const FILTERS: { key: LentFilter; label: string }[] = [
-  { key: 'active', label: 'Active' },
-  { key: 'overdue', label: 'Overdue' },
-  { key: 'all', label: 'All' },
+  { key: 'lent', label: 'Lent' },
+  { key: 'borrowed', label: 'Borrowed' },
+  { key: 'settled', label: 'Settled' },
 ];
 
 const INITIAL_TOTALS: PendingTotals = {
@@ -44,125 +56,228 @@ const INITIAL_TOTALS: PendingTotals = {
   overdueCount: 0,
 };
 
-function peopleCountLabel(count: number): string {
-  return count === 1 ? '1 person' : `${count} people`;
+function lightHaptic(): void {
+  if (Platform.OS === 'web') {
+    return;
+  }
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+    // Ignore on devices without haptics.
+  });
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 const PersonRow = React.memo(function PersonRow({
   item,
+  index,
+  isFirst,
   onPress,
 }: {
   item: PersonLendSummary;
+  index: number;
+  isFirst: boolean;
   onPress: (personId: number) => void;
 }) {
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
+  const reducedMotion = useReducedMotion();
 
   const isSettled = item.pendingCount === 0;
   const isOwedToMe = item.netPending > 0;
   const isOwedByMe = item.netPending < 0;
 
-  let statusLabel = 'Settled';
   let tone: 'income' | 'expense' | 'neutral' = 'neutral';
-  if (isOwedToMe) {
-    statusLabel = 'Owes you';
-    tone = 'income';
-  } else if (isOwedByMe) {
-    statusLabel = 'You owe';
-    tone = 'expense';
-  } else if (!isSettled) {
-    statusLabel = 'Balanced';
-    tone = 'neutral';
+  if (isOwedToMe) tone = 'income';
+  else if (isOwedByMe) tone = 'expense';
+
+  const metaParts: string[] = [];
+  if (!isSettled) {
+    metaParts.push(`${item.pendingCount} open`);
+    if (item.earliestDueDate) {
+      metaParts.push(`Due ${formatDisplayDate(item.earliestDueDate)}`);
+    }
+  } else {
+    metaParts.push('Settled');
   }
 
-  let subtitle = 'Settled';
-  if (!isSettled) {
-    const parts = [`${item.pendingCount} pending`];
-    if (item.earliestDueDate) {
-      parts.push(`Due ${formatDisplayDate(item.earliestDueDate)}`);
-    }
-    subtitle = parts.join(' • ');
-  }
+  const entering = reducedMotion
+    ? undefined
+    : FadeInDown.duration(220).delay(Math.min(index, 6) * 24);
 
   return (
-    <Card
-      onPress={() => onPress(item.personId)}
-      accessibilityLabel={`${item.name}, ${statusLabel}`}
-      style={[
-        styles.personCard,
-        item.hasOverdue && {
-          borderLeftWidth: 3,
-          borderLeftColor: theme.colors.danger,
-        },
-      ]}
-    >
-      <View style={styles.rowContent}>
-        <View style={styles.rowLeft}>
-          <View style={styles.nameRow}>
-            <Text
-              style={[typography.section, { color: theme.colors.textPrimary }]}
-              numberOfLines={1}
-            >
-              {item.name}
-            </Text>
-            {item.hasOverdue ? (
-              <View
-                style={[
-                  styles.overdueBadge,
-                  { backgroundColor: theme.colors.danger },
-                ]}
-              >
-                <Text style={[typography.badge, styles.overdueBadgeText]}>
-                  Overdue
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <Text
-            style={[typography.meta, { color: theme.colors.textSecondary }]}
-            numberOfLines={1}
-          >
-            {subtitle}
-          </Text>
-        </View>
-
-        <View style={styles.rowRight}>
-          <Text
+    <Animated.View entering={entering}>
+      <Pressable
+        onPress={() => onPress(item.personId)}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name} ledger`}
+        style={({ pressed }) => [
+          styles.row,
+          !isFirst && {
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.border,
+          },
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.rowTop}>
+          {/* Monochrome initials circle */}
+          <View
             style={[
-              typography.badge,
+              styles.avatar,
               {
-                color:
-                  tone === 'income'
-                    ? theme.colors.income
-                    : tone === 'expense'
-                      ? theme.colors.expense
-                      : theme.colors.textSecondary,
+                backgroundColor: theme.colors.surfaceElevated,
+                borderColor: theme.colors.border,
               },
             ]}
           >
-            {statusLabel}
-          </Text>
+            <Text
+              style={[
+                theme.typography.badge,
+                {
+                  color: theme.colors.textPrimary,
+                  fontFamily: theme.fonts.bold,
+                },
+              ]}
+            >
+              {getInitials(item.name)}
+            </Text>
+          </View>
+
+          <View style={styles.rowCenter}>
+            <View style={styles.nameRow}>
+              <Text
+                style={[
+                  theme.typography.body,
+                  {
+                    color: theme.colors.textPrimary,
+                    fontFamily: theme.fonts.semiBold,
+                    flexShrink: 1,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {item.name}
+              </Text>
+              {item.hasOverdue ? (
+                <View style={styles.overdueRow}>
+                  <View
+                    style={[
+                      styles.overdueDot,
+                      { backgroundColor: theme.colors.danger },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      theme.typography.badge,
+                      { color: theme.colors.danger, fontSize: 10 },
+                    ]}
+                  >
+                    OVERDUE
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text
+              style={[
+                theme.typography.meta,
+                { color: theme.colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {metaParts.join(' · ')}
+            </Text>
+          </View>
+
           <AmountText
             paise={Math.abs(item.netPending)}
             tone={tone}
             fit
-            style={typography.section}
+            style={[theme.typography.section, { fontFamily: theme.fonts.bold }]}
           />
         </View>
-      </View>
-    </Card>
+
+        {isSettled ? (
+          <ProgressBar
+            ratio={1}
+            height={5}
+            tone="income"
+            style={styles.progress}
+            accessibilityLabel="Settled"
+          />
+        ) : (
+          <View style={styles.actionRow}>
+            {isOwedToMe ? (
+              <Pressable
+                onPress={() => onPress(item.personId)}
+                accessibilityRole="button"
+                hitSlop={{ top: 6, bottom: 6 }}
+                style={[
+                  styles.smallBtn,
+                  {
+                    backgroundColor: theme.colors.surfaceElevated,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    theme.typography.badge,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  Nudge
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => onPress(item.personId)}
+              accessibilityRole="button"
+              hitSlop={{ top: 6, bottom: 6 }}
+              style={[
+                styles.smallBtn,
+                {
+                  backgroundColor: theme.colors.accent,
+                  borderColor: theme.colors.accent,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  theme.typography.badge,
+                  { color: theme.colors.onAccent },
+                ]}
+              >
+                Settle
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 });
 
 export default function LentScreen() {
   const db = useSQLiteContext();
-  const { theme } = useTheme();
+  const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const fabScale = useSharedValue(1);
 
   const [totals, setTotals] = useState<PendingTotals>(INITIAL_TOTALS);
   const [people, setPeople] = useState<PersonLendSummary[]>([]);
-  const [filter, setFilter] = useState<LentFilter>('active');
+  const [filter, setFilter] = useState<LentFilter>('lent');
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  const fabAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.value }],
+  }));
 
   useFocusEffect(
     useCallback(() => {
@@ -197,16 +312,22 @@ export default function LentScreen() {
   );
 
   const filteredPeople = useMemo(() => {
-    if (filter === 'active') {
-      return people.filter((p) => p.pendingCount > 0);
+    if (filter === 'lent') {
+      return people.filter((p) => p.pendingCount > 0 && p.owedToMe > 0);
     }
-    if (filter === 'overdue') {
-      return people.filter((p) => p.hasOverdue);
+    if (filter === 'borrowed') {
+      return people.filter((p) => p.pendingCount > 0 && p.owedByMe > 0);
     }
-    return people;
+    return people.filter((p) => p.pendingCount === 0);
   }, [people, filter]);
 
+  const handleFilterChange = useCallback((next: LentFilter) => {
+    lightHaptic();
+    setFilter(next);
+  }, []);
+
   const handlePersonPress = useCallback((personId: number) => {
+    lightHaptic();
     router.navigate({
       pathname: '/person/[id]',
       params: { id: String(personId) },
@@ -214,6 +335,7 @@ export default function LentScreen() {
   }, []);
 
   const handleAddPress = useCallback(() => {
+    lightHaptic();
     router.navigate('/add-lend');
   }, []);
 
@@ -223,8 +345,13 @@ export default function LentScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: PersonLendSummary }) => (
-      <PersonRow item={item} onPress={handlePersonPress} />
+    ({ item, index }: { item: PersonLendSummary; index: number }) => (
+      <PersonRow
+        item={item}
+        index={index}
+        isFirst={index === 0}
+        onPress={handlePersonPress}
+      />
     ),
     [handlePersonPress]
   );
@@ -232,29 +359,62 @@ export default function LentScreen() {
   const listHeader = useMemo(
     () => (
       <View style={styles.headerBlock}>
-        <View style={styles.summaryRow}>
-          <Card style={styles.summaryCard}>
+        {/* 2-column metric strip with subtle emerald vs rose top accent sheen */}
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeInDown.duration(220)}
+          style={styles.metricStrip}
+        >
+          <View
+            style={[
+              styles.metricCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={theme.gradients.income}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.metricTopBar}
+            />
             <Text
-              style={[typography.meta, { color: theme.colors.textSecondary }]}
+              style={[
+                theme.typography.sectionLabel,
+                { color: theme.colors.textSecondary },
+              ]}
             >
-              You are owed
+              Owed to you
             </Text>
             <AmountText
               paise={totals.owedToMe}
               tone="income"
               fit
-              style={[typography.title, styles.summaryAmount]}
+              style={[theme.typography.title, { fontFamily: theme.fonts.bold }]}
+            />
+          </View>
+
+          <View
+            style={[
+              styles.metricCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={theme.gradients.expense}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.metricTopBar}
             />
             <Text
-              style={[typography.badge, { color: theme.colors.textSecondary }]}
-            >
-              {peopleCountLabel(totals.owedToMePeopleCount)}
-            </Text>
-          </Card>
-
-          <Card style={styles.summaryCard}>
-            <Text
-              style={[typography.meta, { color: theme.colors.textSecondary }]}
+              style={[
+                theme.typography.sectionLabel,
+                { color: theme.colors.textSecondary },
+              ]}
             >
               You owe
             </Text>
@@ -262,44 +422,71 @@ export default function LentScreen() {
               paise={totals.owedByMe}
               tone="expense"
               fit
-              style={[typography.title, styles.summaryAmount]}
+              style={[theme.typography.title, { fontFamily: theme.fonts.bold }]}
             />
-            <Text
-              style={[typography.badge, { color: theme.colors.textSecondary }]}
-            >
-              {peopleCountLabel(totals.owedByMePeopleCount)}
-            </Text>
-          </Card>
-        </View>
+          </View>
+        </Animated.View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
+        {/* Monochrome segmented pill filter */}
+        <View
+          style={[
+            styles.segmentedBar,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
         >
-          {FILTERS.map((opt) => (
-            <Chip
-              key={opt.key}
-              label={
-                opt.key === 'overdue' && totals.overdueCount > 0
-                  ? `${opt.label} (${totals.overdueCount})`
-                  : opt.label
-              }
-              active={filter === opt.key}
-              onPress={() => setFilter(opt.key)}
-            />
-          ))}
-        </ScrollView>
+          {FILTERS.map((opt) => {
+            const active = filter === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                onPress={() => handleFilterChange(opt.key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.segmentBtn,
+                  active && { backgroundColor: theme.colors.accent },
+                ]}
+              >
+                <Text
+                  style={[
+                    theme.typography.badge,
+                    {
+                      color: active
+                        ? theme.colors.onAccent
+                        : theme.colors.textSecondary,
+                      fontFamily: active
+                        ? theme.fonts.bold
+                        : theme.fonts.medium,
+                    },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
     ),
-    [totals, filter, theme.colors.textSecondary]
+    [
+      reducedMotion,
+      totals,
+      filter,
+      handleFilterChange,
+      theme.colors,
+      theme.fonts,
+      theme.typography,
+    ]
   );
 
   const renderEmpty = useCallback(() => {
     if (!hasLoaded) {
       return (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={theme.colors.accent} />
+          <ActivityIndicator size="small" color={theme.colors.textPrimary} />
         </View>
       );
     }
@@ -307,7 +494,9 @@ export default function LentScreen() {
     if (error) {
       return (
         <View style={styles.centerState}>
-          <Text style={[typography.body, { color: theme.colors.danger }]}>
+          <Text
+            style={[theme.typography.body, { color: theme.colors.danger }]}
+          >
             {error}
           </Text>
           <AppButton
@@ -322,30 +511,21 @@ export default function LentScreen() {
     if (people.length === 0) {
       return (
         <EmptyState
-          title="No lends recorded yet"
-          subtitle="Track money you lend to or borrow from friends separately from expenses."
+          title="No lends yet"
           actionLabel="Add Lend"
           onAction={handleAddPress}
         />
       );
     }
 
-    if (filter === 'overdue') {
-      return (
-        <EmptyState
-          title="No overdue lends"
-          subtitle="You are all caught up on due dates."
-        />
-      );
-    }
+    const emptyTitles: Record<LentFilter, string> = {
+      lent: 'Nothing owed to you',
+      borrowed: 'You owe nothing',
+      settled: 'No settled records',
+    };
 
-    return (
-      <EmptyState
-        title="No active lends"
-        subtitle="Switch to All to view settled records, or tap + to add a new one."
-      />
-    );
-  }, [hasLoaded, error, people.length, filter, theme.colors, handleAddPress]);
+    return <EmptyState title={emptyTitles[filter]} />;
+  }, [hasLoaded, error, people.length, filter, theme, handleAddPress]);
 
   return (
     <ScreenContainer edges={['left', 'right']}>
@@ -355,87 +535,154 @@ export default function LentScreen() {
         renderItem={renderItem}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={renderEmpty}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+        ]}
         showsVerticalScrollIndicator={false}
       />
 
-      <Pressable
+      <AnimatedPressable
         onPress={handleAddPress}
+        onPressIn={() => {
+          if (!reducedMotion) {
+            fabScale.value = withSpring(0.94, theme.motion.springPress);
+          }
+        }}
+        onPressOut={() => {
+          if (!reducedMotion) {
+            fabScale.value = withSpring(1, theme.motion.springPress);
+          }
+        }}
         accessibilityRole="button"
         accessibilityLabel="Add lend or borrow"
-        style={({ pressed }) => [
-          styles.fab,
-          {
-            backgroundColor: theme.colors.accent,
-            opacity: pressed ? 0.85 : 1,
-          },
-        ]}
+        style={[styles.fab, fabAnimatedStyle]}
       >
-        <Text style={[styles.fabText, { color: theme.colors.onAccent }]}>+</Text>
-      </Pressable>
+        <LinearGradient
+          colors={theme.gradients.primaryCta}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />
+        <Text
+          style={[
+            theme.typography.body,
+            { color: '#FFFFFF', fontFamily: theme.fonts.bold },
+          ]}
+        >
+          Add
+        </Text>
+      </AnimatedPressable>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   listContent: {
-    paddingTop: spacing.lg,
-    paddingBottom: layout.bottomListPadding,
-    gap: spacing.sm,
+    paddingTop: spacing.xs,
     flexGrow: 1,
   },
   headerBlock: {
+    gap: spacing.md,
     marginBottom: spacing.sm,
-    gap: spacing.md,
   },
-  summaryRow: {
+  metricStrip: {
     flexDirection: 'row',
-    gap: spacing.md,
-  },
-  summaryCard: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  summaryAmount: {
-    marginTop: 2,
-  },
-  filterRow: {
     gap: spacing.sm,
-    paddingVertical: spacing.xs,
+    paddingTop: spacing.xs,
   },
-  personCard: {
+  metricCard: {
+    flex: 1,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    padding: spacing.md,
+    paddingTop: spacing.md + 2,
+    gap: 4,
+    overflow: 'hidden',
+  },
+  metricTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
+  segmentedBar: {
+    flexDirection: 'row',
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    padding: 3,
+    gap: 3,
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.65,
+  },
+  row: {
+    paddingVertical: 14,
+    gap: spacing.sm,
     minHeight: layout.minTouchTarget,
   },
-  rowContent: {
+  rowTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: spacing.md,
   },
-  rowLeft: {
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowCenter: {
     flex: 1,
-    gap: spacing.xs,
+    minWidth: 0,
+    gap: 2,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    flexShrink: 1,
   },
-  overdueBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
+  overdueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  overdueDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  progress: {
+    marginLeft: 52,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    paddingLeft: 52,
+  },
+  smallBtn: {
+    minHeight: 36,
+    minWidth: 72,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
-  },
-  overdueBadgeText: {
-    color: '#FFFFFF',
-  },
-  rowRight: {
-    alignItems: 'flex-end',
-    gap: 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   centerState: {
-    paddingVertical: spacing.xxl,
+    paddingVertical: 48,
     alignItems: 'center',
     gap: spacing.md,
   },
@@ -444,22 +691,19 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: 'absolute',
-    right: spacing.lg,
-    bottom: spacing.lg,
-    width: layout.fabSize,
-    height: layout.fabSize,
-    borderRadius: layout.fabSize / 2,
+    right: layout.screenPadding,
+    bottom: 16,
+    height: 50,
+    paddingHorizontal: 20,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-  },
-  fabText: {
-    fontSize: 30,
-    lineHeight: 32,
-    fontWeight: '400',
+    gap: 6,
+    shadowColor: '#6366F1',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
   },
 });
