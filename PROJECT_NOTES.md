@@ -4,7 +4,7 @@
 - **Master Spec:** [exp_trak_master_plan_mobile_first_ai_spec.md](./exp_trak_master_plan_mobile_first_ai_spec.md)
 - **Expo SDK Version:** `~58.1.4` (from `package.json`)
 - **Completed:** Phases 0–3.5
-- **Current phase:** Phase 5.5
+- **Current phase:** Phase 6
 - **Locked Android Package:** `com.mahesh.expensetracker` (NEVER change this after Phase 3.5 — identifies the app for updates and EAS keystore)
 
 ## App & Stack

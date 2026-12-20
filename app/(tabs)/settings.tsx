@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
   Linking,
   Pressable,
@@ -22,6 +23,13 @@ import {
 import type { AppTheme } from '../../src/constants/theme';
 import { layout, radii } from '../../src/constants/theme';
 import { getSetting, setSetting, SETTING_KEYS } from '../../src/db/settings';
+import {
+  exportBackupJson,
+  exportExpensesCsv,
+  pickAndParseBackupJson,
+  restoreBackupJson,
+  type BackupTableCounts,
+} from '../../src/services/backup';
 import {
   DEFAULT_REMINDER_TIME,
   getPermissionStatus,
@@ -45,6 +53,53 @@ const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
   ];
 
 const SNACKBAR_DURATION_MS = 2500;
+
+type DataAction = 'export-json' | 'restore-json' | 'export-csv' | null;
+
+function formatBackupCounts(counts: BackupTableCounts): string {
+  return [
+    `• ${counts.expenses} expenses`,
+    `• ${counts.people} people`,
+    `• ${counts.lends} lends`,
+    `• ${counts.repayments} repayments`,
+    `• ${counts.budgets} budgets`,
+    `• ${counts.recurring_rules} recurring rules`,
+    `• ${counts.settings} settings`,
+    `• ${counts.category_corrections} category corrections`,
+    `• ${counts.ai_log} AI log entries`,
+  ].join('\n');
+}
+
+function confirmRestoreBackup(
+  fileName: string,
+  counts: BackupTableCounts
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
+
+    Alert.alert(
+      'Restore backup?',
+      `Replace all local data with "${fileName}"?\n\n${formatBackupCounts(
+        counts
+      )}\n\nThis cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => finish(false) },
+        {
+          text: 'Restore',
+          style: 'destructive',
+          onPress: () => finish(true),
+        },
+      ],
+      { cancelable: true, onDismiss: () => finish(false) }
+    );
+  });
+}
 
 function toHHMM(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -114,6 +169,7 @@ export default function SettingsScreen() {
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+  const [dataAction, setDataAction] = useState<DataAction>(null);
 
   const toggleBusyRef = useRef(false);
   const saveTimeBusyRef = useRef(false);
@@ -170,6 +226,79 @@ export default function SettingsScreen() {
   const handleDismissSnackbar = useCallback(() => {
     setSnackbarMessage(null);
   }, []);
+
+  const handleExportJson = useCallback(async () => {
+    if (dataAction !== null) {
+      return;
+    }
+    setDataAction('export-json');
+    try {
+      const result = await exportBackupJson(db);
+      setSnackbarMessage(
+        result.shared
+          ? `Backup exported: ${result.fileName}`
+          : `Backup saved to cache: ${result.fileName}`
+      );
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not export backup.'
+      );
+    } finally {
+      setDataAction(null);
+    }
+  }, [dataAction, db]);
+
+  const handleRestoreJson = useCallback(async () => {
+    if (dataAction !== null) {
+      return;
+    }
+    setDataAction('restore-json');
+    try {
+      const picked = await pickAndParseBackupJson();
+      if (!picked) {
+        return;
+      }
+
+      const confirmed = await confirmRestoreBackup(
+        picked.fileName,
+        picked.counts
+      );
+      if (!confirmed) {
+        return;
+      }
+
+      await restoreBackupJson(db, picked.payload);
+      await load();
+      setSnackbarMessage(`Backup restored: ${picked.fileName}`);
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not restore backup.'
+      );
+    } finally {
+      setDataAction(null);
+    }
+  }, [dataAction, db, load]);
+
+  const handleExportCsv = useCallback(async () => {
+    if (dataAction !== null) {
+      return;
+    }
+    setDataAction('export-csv');
+    try {
+      const result = await exportExpensesCsv(db);
+      setSnackbarMessage(
+        result.shared
+          ? `CSV exported: ${result.fileName}`
+          : `CSV saved to cache: ${result.fileName}`
+      );
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not export CSV.'
+      );
+    } finally {
+      setDataAction(null);
+    }
+  }, [dataAction, db]);
 
   const handleToggle = useCallback(
     async (next: boolean) => {
@@ -608,8 +737,39 @@ export default function SettingsScreen() {
           </Pressable>
         </Card>
 
+        <Card style={styles.card}>
+          <Text style={styles.cardTitle}>Data &amp; Backup</Text>
+          <Text style={styles.dataHint}>
+            JSON backups include all app data and can be restored on this
+            device. CSV exports expenses only, with amounts in rupees.
+          </Text>
+          <AppButton
+            label="Export JSON Backup"
+            onPress={handleExportJson}
+            loading={dataAction === 'export-json'}
+            disabled={dataAction !== null}
+            style={styles.fullWidthButton}
+          />
+          <AppButton
+            label="Restore JSON Backup"
+            variant="secondary"
+            onPress={handleRestoreJson}
+            loading={dataAction === 'restore-json'}
+            disabled={dataAction !== null}
+            style={styles.fullWidthButton}
+          />
+          <AppButton
+            label="Export Expenses CSV"
+            variant="secondary"
+            onPress={handleExportCsv}
+            loading={dataAction === 'export-csv'}
+            disabled={dataAction !== null}
+            style={styles.fullWidthButton}
+          />
+        </Card>
+
         <Text style={styles.footerNote}>
-          Backup, app lock and AI settings arrive in later phases.
+          App lock and AI settings arrive in later phases.
         </Text>
       </ScrollView>
 
@@ -807,6 +967,11 @@ function createStyles(theme: AppTheme) {
     chevron: {
       ...typography.title,
       color: colors.textSecondary,
+    },
+    dataHint: {
+      ...typography.meta,
+      color: colors.textSecondary,
+      marginBottom: spacing.sm,
     },
     footerNote: {
       ...typography.meta,
