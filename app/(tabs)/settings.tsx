@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {
@@ -22,7 +23,18 @@ import {
 } from '../../src/components';
 import type { AppTheme } from '../../src/constants/theme';
 import { layout, radii } from '../../src/constants/theme';
+import { getAiEvalSummary, type AiEvalSummary } from '../../src/db/aiLog';
 import { getSetting, setSetting, SETTING_KEYS } from '../../src/db/settings';
+import {
+  DEFAULT_AI_BASE_URL,
+  DEFAULT_AI_MODEL,
+  deleteApiKey,
+  getAiConfig,
+  getApiKey,
+  setAiConfig,
+  setApiKey,
+  testAiConnection,
+} from '../../src/services/ai';
 import {
   exportBackupJson,
   exportExpensesCsv,
@@ -46,6 +58,7 @@ import {
   authenticateAppLock,
   getBiometricCapabilities,
 } from '../../src/services/security';
+import { formatINR } from '../../src/utils/money';
 
 const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
   [
@@ -59,6 +72,15 @@ const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
 const SNACKBAR_DURATION_MS = 2500;
 
 type DataAction = 'export-json' | 'restore-json' | 'export-csv' | null;
+
+type AiKeyAction = 'save' | 'clear' | null;
+
+type AiTestTone = 'testing' | 'success' | 'error';
+
+interface AiTestStatus {
+  tone: AiTestTone;
+  message: string;
+}
 
 function formatBackupCounts(counts: BackupTableCounts): string {
   return [
@@ -177,10 +199,23 @@ export default function SettingsScreen() {
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [dataAction, setDataAction] = useState<DataAction>(null);
 
+  const [aiApiKeyInput, setAiApiKeyInput] = useState('');
+  const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
+  const [aiBaseUrl, setAiBaseUrl] = useState(DEFAULT_AI_BASE_URL);
+  const [aiModel, setAiModel] = useState(DEFAULT_AI_MODEL);
+  const [aiKeyAction, setAiKeyAction] = useState<AiKeyAction>(null);
+  const [isSavingAiConfig, setIsSavingAiConfig] = useState(false);
+  const [isTestingAi, setIsTestingAi] = useState(false);
+  const [aiTestStatus, setAiTestStatus] = useState<AiTestStatus | null>(null);
+  const [aiEvalSummary, setAiEvalSummary] = useState<AiEvalSummary | null>(null);
+
   const toggleBusyRef = useRef(false);
   const saveTimeBusyRef = useRef(false);
   const testBusyRef = useRef(false);
   const appLockBusyRef = useRef(false);
+  const aiKeyBusyRef = useRef(false);
+  const aiConfigBusyRef = useRef(false);
+  const aiTestBusyRef = useRef(false);
 
   const refreshStatus = useCallback(async () => {
     const [nextPermission, nextDebug] = await Promise.all([
@@ -217,20 +252,50 @@ export default function SettingsScreen() {
     }
   }, [db, refreshStatus]);
 
+  const refreshAiEvalSummary = useCallback(async () => {
+    try {
+      const summary = await getAiEvalSummary(db);
+      setAiEvalSummary(summary);
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('[Settings] Failed to load AI eval stats', err);
+      }
+    }
+  }, [db]);
+
+  const loadAiState = useCallback(async () => {
+    try {
+      const [config, storedKey] = await Promise.all([
+        getAiConfig(db),
+        getApiKey(),
+      ]);
+      setAiBaseUrl(config.baseUrl);
+      setAiModel(config.model);
+      setHasSavedApiKey(storedKey !== null);
+      await refreshAiEvalSummary();
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('[Settings] Failed to load AI settings', err);
+      }
+    }
+  }, [db, refreshAiEvalSummary]);
+
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load])
+      void loadAiState();
+    }, [load, loadAiState])
   );
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void load();
+        void loadAiState();
       }
     });
     return () => subscription.remove();
-  }, [load]);
+  }, [load, loadAiState]);
 
   const handleDismissSnackbar = useCallback(() => {
     setSnackbarMessage(null);
@@ -278,6 +343,7 @@ export default function SettingsScreen() {
 
       await restoreBackupJson(db, picked.payload);
       await load();
+      await loadAiState();
       setSnackbarMessage(`Backup restored: ${picked.fileName}`);
     } catch (err) {
       setSnackbarMessage(
@@ -286,7 +352,7 @@ export default function SettingsScreen() {
     } finally {
       setDataAction(null);
     }
-  }, [dataAction, db, load]);
+  }, [dataAction, db, load, loadAiState]);
 
   const handleExportCsv = useCallback(async () => {
     if (dataAction !== null) {
@@ -429,6 +495,130 @@ export default function SettingsScreen() {
     },
     [db]
   );
+
+  const handleSaveApiKey = useCallback(async () => {
+    if (aiKeyBusyRef.current) {
+      return;
+    }
+    const key = aiApiKeyInput.trim();
+    if (!key) {
+      setSnackbarMessage('Enter an API key first');
+      return;
+    }
+
+    aiKeyBusyRef.current = true;
+    setAiKeyAction('save');
+    try {
+      await setApiKey(key);
+      setAiApiKeyInput('');
+      setHasSavedApiKey(true);
+      setAiTestStatus(null);
+      setSnackbarMessage('API key saved securely');
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not save API key.'
+      );
+    } finally {
+      aiKeyBusyRef.current = false;
+      setAiKeyAction(null);
+    }
+  }, [aiApiKeyInput]);
+
+  const handleClearApiKey = useCallback(async () => {
+    if (aiKeyBusyRef.current) {
+      return;
+    }
+
+    aiKeyBusyRef.current = true;
+    setAiKeyAction('clear');
+    try {
+      await deleteApiKey();
+      setAiApiKeyInput('');
+      setHasSavedApiKey(false);
+      setAiTestStatus(null);
+      setSnackbarMessage('API key cleared');
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not clear API key.'
+      );
+    } finally {
+      aiKeyBusyRef.current = false;
+      setAiKeyAction(null);
+    }
+  }, []);
+
+  const handleSaveAiConfig = useCallback(async () => {
+    if (aiConfigBusyRef.current) {
+      return;
+    }
+
+    aiConfigBusyRef.current = true;
+    setIsSavingAiConfig(true);
+    try {
+      const saved = await setAiConfig(db, {
+        baseUrl: aiBaseUrl,
+        model: aiModel,
+      });
+      setAiBaseUrl(saved.baseUrl);
+      setAiModel(saved.model);
+      setAiTestStatus(null);
+      setSnackbarMessage('AI settings saved');
+    } catch (err) {
+      setSnackbarMessage(
+        err instanceof Error ? err.message : 'Could not save AI settings.'
+      );
+    } finally {
+      aiConfigBusyRef.current = false;
+      setIsSavingAiConfig(false);
+    }
+  }, [aiBaseUrl, aiModel, db]);
+
+  const handleTestAiConnection = useCallback(async () => {
+    if (aiTestBusyRef.current || aiConfigBusyRef.current) {
+      return;
+    }
+
+    aiTestBusyRef.current = true;
+    setIsTestingAi(true);
+    setAiTestStatus({ tone: 'testing', message: 'Testing AI connection…' });
+
+    try {
+      const saved = await setAiConfig(db, {
+        baseUrl: aiBaseUrl,
+        model: aiModel,
+      });
+      setAiBaseUrl(saved.baseUrl);
+      setAiModel(saved.model);
+
+      const result = await testAiConnection(db);
+      await refreshAiEvalSummary();
+
+      if (result.ok) {
+        const parsed = result.parsed;
+        const detailParts = [
+          parsed.category,
+          formatINR(parsed.amountPaise),
+          parsed.paymentMode ? parsed.paymentMode.toUpperCase() : null,
+        ].filter((part): part is string => part !== null);
+        setAiTestStatus({
+          tone: 'success',
+          message: `Connected in ${result.latencyMs} ms · ${detailParts.join(' · ')}`,
+        });
+        setSnackbarMessage(`AI connection OK (${result.latencyMs} ms)`);
+      } else {
+        setAiTestStatus({ tone: 'error', message: result.error });
+        setSnackbarMessage('AI connection test failed');
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not test AI connection.';
+      setAiTestStatus({ tone: 'error', message });
+      setSnackbarMessage(message);
+    } finally {
+      aiTestBusyRef.current = false;
+      setIsTestingAi(false);
+    }
+  }, [aiBaseUrl, aiModel, db, refreshAiEvalSummary]);
 
   const draftTime = toHHMM(hour, minute);
   const isTimeDirty = draftTime !== savedTime;
@@ -579,8 +769,28 @@ export default function SettingsScreen() {
       : null;
   const noticeMessage = inlineNotice ?? permissionWarning;
 
+  const canClearApiKey = hasSavedApiKey || aiApiKeyInput.length > 0;
+  const aiKeyBusy = aiKeyAction !== null;
+  const aiTestColor =
+    aiTestStatus?.tone === 'success'
+      ? theme.colors.income
+      : aiTestStatus?.tone === 'error'
+        ? theme.colors.danger
+        : theme.colors.info;
+  const aiStats = [
+    { label: 'Total', value: aiEvalSummary?.total ?? 0 },
+    { label: 'Accepted', value: aiEvalSummary?.accepted ?? 0 },
+    { label: 'Edited', value: aiEvalSummary?.edited ?? 0 },
+    { label: 'Errors', value: aiEvalSummary?.errorCount ?? 0 },
+    { label: 'Avg ms', value: aiEvalSummary?.avgLatencyMs ?? 0 },
+  ];
+
   return (
-    <ScreenContainer padded={false} edges={['left', 'right']}>
+    <ScreenContainer
+      padded={false}
+      edges={['left', 'right']}
+      keyboardAware
+    >
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -842,6 +1052,150 @@ export default function SettingsScreen() {
         </Card>
 
         <Card style={styles.card}>
+          <Text style={styles.cardTitle}>AI Assistant</Text>
+          <Text style={styles.dataHint}>
+            Connect any OpenAI-compatible chat completions provider. The API
+            key is stored only in encrypted device secure storage.
+          </Text>
+
+          <Text style={styles.inputLabel}>API key</Text>
+          <TextInput
+            value={aiApiKeyInput}
+            onChangeText={setAiApiKeyInput}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!aiKeyBusy}
+            placeholder={
+              hasSavedApiKey
+                ? 'Saved securely — enter a new key to replace'
+                : 'Paste API key'
+            }
+            placeholderTextColor={theme.colors.textSecondary}
+            accessibilityLabel="AI API key"
+            style={styles.textInput}
+          />
+          <Text
+            style={[
+              styles.keyStatusText,
+              {
+                color: hasSavedApiKey
+                  ? theme.colors.income
+                  : theme.colors.textSecondary,
+              },
+            ]}
+          >
+            {hasSavedApiKey
+              ? 'API key saved securely on this device'
+              : 'No API key saved'}
+          </Text>
+          <View style={styles.buttonRow}>
+            <AppButton
+              label="Save Key"
+              onPress={handleSaveApiKey}
+              loading={aiKeyAction === 'save'}
+              disabled={
+                aiKeyBusy ||
+                (aiKeyAction === null && aiApiKeyInput.trim().length === 0)
+              }
+              style={styles.rowButton}
+            />
+            <AppButton
+              label="Clear Key"
+              variant="secondary"
+              onPress={handleClearApiKey}
+              loading={aiKeyAction === 'clear'}
+              disabled={aiKeyBusy || (aiKeyAction === null && !canClearApiKey)}
+              style={styles.rowButton}
+            />
+          </View>
+
+          <Text style={styles.inputLabel}>Base URL</Text>
+          <TextInput
+            value={aiBaseUrl}
+            onChangeText={setAiBaseUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            editable={!isSavingAiConfig && !isTestingAi}
+            placeholder={DEFAULT_AI_BASE_URL}
+            placeholderTextColor={theme.colors.textSecondary}
+            accessibilityLabel="AI base URL"
+            style={styles.textInput}
+          />
+
+          <Text style={styles.inputLabel}>Model name</Text>
+          <TextInput
+            value={aiModel}
+            onChangeText={setAiModel}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!isSavingAiConfig && !isTestingAi}
+            placeholder={DEFAULT_AI_MODEL}
+            placeholderTextColor={theme.colors.textSecondary}
+            accessibilityLabel="AI model name"
+            style={styles.textInput}
+          />
+          <Text style={styles.aiHint}>
+            The chat completions path is appended automatically. Works with
+            OpenAI, OpenRouter, Groq, Gemini OpenAI-compatible endpoints, and
+            others.
+          </Text>
+
+          <AppButton
+            label="Save AI Settings"
+            variant="secondary"
+            onPress={handleSaveAiConfig}
+            loading={isSavingAiConfig}
+            disabled={isSavingAiConfig || isTestingAi}
+            style={styles.fullWidthButton}
+          />
+          <AppButton
+            label="Test AI Connection"
+            onPress={handleTestAiConnection}
+            loading={isTestingAi}
+            disabled={isTestingAi || isSavingAiConfig}
+            style={styles.fullWidthButton}
+          />
+
+          {aiTestStatus ? (
+            <View
+              style={[
+                styles.aiStatusBox,
+                {
+                  backgroundColor: theme.colors.surfaceElevated,
+                  borderColor: aiTestColor,
+                },
+              ]}
+            >
+              <Text style={[styles.aiStatusText, { color: aiTestColor }]}>
+                {aiTestStatus.message}
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={styles.aiStatsTitle}>AI log stats</Text>
+          <View style={styles.aiStatsRow}>
+            {aiStats.map((stat) => (
+              <View
+                key={stat.label}
+                style={[
+                  styles.aiStat,
+                  {
+                    backgroundColor: theme.colors.surfaceElevated,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+                accessibilityLabel={`${stat.label}: ${stat.value}`}
+              >
+                <Text style={styles.aiStatValue}>{stat.value}</Text>
+                <Text style={styles.aiStatLabel}>{stat.label}</Text>
+              </View>
+            ))}
+          </View>
+        </Card>
+
+        <Card style={styles.card}>
           <Text style={styles.cardTitle}>Data &amp; Backup</Text>
           <Text style={styles.dataHint}>
             JSON backups include all app data and can be restored on this
@@ -873,7 +1227,7 @@ export default function SettingsScreen() {
         </Card>
 
         <Text style={styles.footerNote}>
-          AI settings arrive in later phases.
+          API keys stay in encrypted device storage.
         </Text>
       </ScrollView>
 
@@ -1081,6 +1435,79 @@ function createStyles(theme: AppTheme) {
       ...typography.meta,
       color: colors.textSecondary,
       marginTop: spacing.sm,
+    },
+    inputLabel: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      marginTop: spacing.md,
+      marginBottom: spacing.xs,
+    },
+    textInput: {
+      ...typography.body,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceElevated,
+      color: colors.textPrimary,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      textAlignVertical: 'center',
+    },
+    keyStatusText: {
+      ...typography.meta,
+      marginTop: spacing.xs,
+    },
+    buttonRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginTop: spacing.md,
+    },
+    rowButton: {
+      flex: 1,
+    },
+    aiHint: {
+      ...typography.meta,
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+    },
+    aiStatusBox: {
+      marginTop: spacing.md,
+      padding: spacing.md,
+      borderRadius: radii.control,
+      borderWidth: 1,
+    },
+    aiStatusText: {
+      ...typography.meta,
+    },
+    aiStatsTitle: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      marginTop: spacing.lg,
+      marginBottom: spacing.xs,
+    },
+    aiStatsRow: {
+      flexDirection: 'row',
+      gap: spacing.xs,
+    },
+    aiStat: {
+      flex: 1,
+      minHeight: layout.minTouchTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xs,
+      borderRadius: radii.control,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    aiStatValue: {
+      ...typography.section,
+      ...typography.numeric,
+      color: colors.textPrimary,
+    },
+    aiStatLabel: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      textAlign: 'center',
     },
     footerNote: {
       ...typography.meta,
