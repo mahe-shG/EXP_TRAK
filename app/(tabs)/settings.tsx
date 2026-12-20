@@ -42,6 +42,10 @@ import {
   type RefreshRemindersResult,
   type ReminderDebugSummary,
 } from '../../src/services/notifications';
+import {
+  authenticateAppLock,
+  getBiometricCapabilities,
+} from '../../src/services/security';
 
 const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
   [
@@ -167,6 +171,8 @@ export default function SettingsScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [isSavingTime, setIsSavingTime] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  const [appLockEnabled, setAppLockEnabled] = useState(false);
+  const [isSavingAppLock, setIsSavingAppLock] = useState(false);
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [dataAction, setDataAction] = useState<DataAction>(null);
@@ -174,6 +180,7 @@ export default function SettingsScreen() {
   const toggleBusyRef = useRef(false);
   const saveTimeBusyRef = useRef(false);
   const testBusyRef = useRef(false);
+  const appLockBusyRef = useRef(false);
 
   const refreshStatus = useCallback(async () => {
     const [nextPermission, nextDebug] = await Promise.all([
@@ -186,9 +193,10 @@ export default function SettingsScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [enabledValue, timeValue] = await Promise.all([
+      const [enabledValue, timeValue, appLockValue] = await Promise.all([
         getSetting(db, SETTING_KEYS.REMINDER_ENABLED),
         getSetting(db, SETTING_KEYS.REMINDER_TIME),
+        getSetting(db, SETTING_KEYS.APP_LOCK_ENABLED),
       ]);
 
       const time = timeValue ?? DEFAULT_REMINDER_TIME;
@@ -198,6 +206,7 @@ export default function SettingsScreen() {
       setSavedTime(time);
       setHour(parsed.hour);
       setMinute(parsed.minute);
+      setAppLockEnabled(appLockValue === '1');
 
       await refreshStatus();
     } catch (err) {
@@ -359,6 +368,66 @@ export default function SettingsScreen() {
       }
     },
     [db, load, refreshStatus]
+  );
+
+  const handleToggleAppLock = useCallback(
+    async (next: boolean) => {
+      if (appLockBusyRef.current) {
+        return;
+      }
+      appLockBusyRef.current = true;
+      setIsSavingAppLock(true);
+
+      try {
+        if (next) {
+          const capabilities = await getBiometricCapabilities();
+          if (!capabilities.available) {
+            setAppLockEnabled(false);
+            setSnackbarMessage(
+              capabilities.hasHardware
+                ? 'Set up fingerprint or face unlock in device settings first.'
+                : 'Biometric authentication is not available on this device.'
+            );
+            return;
+          }
+
+          const result = await authenticateAppLock('Confirm app lock');
+          if (!result.success) {
+            setAppLockEnabled(false);
+            setSnackbarMessage(
+              result.error === 'user_cancel'
+                ? 'App lock was not enabled'
+                : 'Authentication failed. App lock was not enabled.'
+            );
+            return;
+          }
+
+          await setSetting(db, SETTING_KEYS.APP_LOCK_ENABLED, '1');
+          setAppLockEnabled(true);
+          setSnackbarMessage('App lock enabled');
+        } else {
+          await setSetting(db, SETTING_KEYS.APP_LOCK_ENABLED, '0');
+          setAppLockEnabled(false);
+          setSnackbarMessage('App lock disabled');
+        }
+      } catch (err) {
+        setSnackbarMessage(
+          err instanceof Error
+            ? err.message
+            : 'Could not update app lock. Please try again.'
+        );
+        try {
+          const value = await getSetting(db, SETTING_KEYS.APP_LOCK_ENABLED);
+          setAppLockEnabled(value === '1');
+        } catch {
+          // Keep the last known state if re-reading the setting also fails.
+        }
+      } finally {
+        appLockBusyRef.current = false;
+        setIsSavingAppLock(false);
+      }
+    },
+    [db]
   );
 
   const draftTime = toHHMM(hour, minute);
@@ -738,6 +807,41 @@ export default function SettingsScreen() {
         </Card>
 
         <Card style={styles.card}>
+          <Text style={styles.cardTitle}>Security</Text>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleTextCol}>
+              <Text style={styles.rowTitle}>App Lock</Text>
+              <Text style={styles.rowSubtitle}>
+                Require biometric or device PIN unlock on launch and after 30
+                seconds in the background.
+              </Text>
+            </View>
+            <View style={styles.switchWrap}>
+              <Switch
+                value={appLockEnabled}
+                onValueChange={handleToggleAppLock}
+                disabled={isSavingAppLock}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                trackColor={{
+                  false: theme.colors.surfaceElevated,
+                  true: theme.colors.accent,
+                }}
+                thumbColor={
+                  appLockEnabled
+                    ? theme.colors.onAccent
+                    : theme.colors.textSecondary
+                }
+                ios_backgroundColor={theme.colors.surfaceElevated}
+                accessibilityLabel="App lock"
+              />
+            </View>
+          </View>
+          <Text style={styles.securityHint}>
+            Turning this on asks for authentication once to confirm it works.
+          </Text>
+        </Card>
+
+        <Card style={styles.card}>
           <Text style={styles.cardTitle}>Data &amp; Backup</Text>
           <Text style={styles.dataHint}>
             JSON backups include all app data and can be restored on this
@@ -769,7 +873,7 @@ export default function SettingsScreen() {
         </Card>
 
         <Text style={styles.footerNote}>
-          App lock and AI settings arrive in later phases.
+          AI settings arrive in later phases.
         </Text>
       </ScrollView>
 
@@ -972,6 +1076,11 @@ function createStyles(theme: AppTheme) {
       ...typography.meta,
       color: colors.textSecondary,
       marginBottom: spacing.sm,
+    },
+    securityHint: {
+      ...typography.meta,
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
     },
     footerNote: {
       ...typography.meta,
