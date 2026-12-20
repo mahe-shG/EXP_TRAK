@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, format } from 'date-fns';
 import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { z } from 'zod';
@@ -13,8 +14,13 @@ import {
 } from '../db/categoryCorrections';
 import { LedgerQuerySpec } from '../db/ledgerQuery';
 import { getSetting, setSetting, SETTING_KEYS } from '../db/settings';
-import { isValidISODate, todayISO } from '../utils/dates';
-import { toPaise } from '../utils/money';
+import {
+  isOverdue,
+  isValidISODate,
+  parseISOStrict,
+  todayISO,
+} from '../utils/dates';
+import { formatINR, toPaise } from '../utils/money';
 
 export const AI_API_KEY_STORAGE_KEY = 'exp_trak_ai_api_key';
 export const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1';
@@ -177,6 +183,32 @@ export type ParseLedgerResult = ParseLedgerSuccess | ParseLedgerFailure;
 // `ai_log` feature 'ask_ledger' is intentionally typed here instead of widening
 // the shared union in `src/db/aiLog.ts` (out of Phase 9 file scope).
 const ASK_LEDGER_FEATURE = 'ask_ledger' as unknown as AiLogEntry['feature'];
+
+const LEND_NUDGE_TONES = ['casual', 'friendly', 'direct'] as const;
+
+export type LendNudgeTone = (typeof LEND_NUDGE_TONES)[number];
+
+export interface LendNudgeInput {
+  personName: string;
+  /** Remaining unpaid amount in integer paise. */
+  remainingPaise: number;
+  note?: string | null;
+  /** Local due date as YYYY-MM-DD. */
+  dueDate?: string | null;
+  /** Optional precomputed overdue day count. */
+  daysOverdue?: number | null;
+}
+
+export interface DraftLendNudgeSuccess {
+  ok: true;
+  message: string;
+  usedFallback: boolean;
+}
+
+export type DraftLendNudgeResult = DraftLendNudgeSuccess;
+
+// `ai_log` feature 'lend_nudge' is kept local for the same reason as above.
+const LEND_NUDGE_FEATURE = 'lend_nudge' as unknown as AiLogEntry['feature'];
 
 export async function getApiKey(): Promise<string | null> {
   try {
@@ -782,6 +814,294 @@ export async function parseLedgerQuestion(
       error: errorMessage,
     });
     return { ok: false, error: errorMessage };
+  }
+}
+
+function normalizeLendNudgeTone(tone: string | null | undefined): LendNudgeTone {
+  const normalized = (tone ?? '').trim().toLowerCase();
+  if (normalized === 'casual' || normalized === 'direct') {
+    return normalized;
+  }
+  return 'friendly';
+}
+
+function formatNudgeDate(isoDate: string): string {
+  const parsed = parseISOStrict(isoDate);
+  return parsed ? format(parsed, 'd MMM yyyy') : isoDate;
+}
+
+function resolveLendDaysOverdue(input: LendNudgeInput): number | null {
+  const raw = input.daysOverdue;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const rounded = Math.floor(raw);
+    if (rounded > 0) {
+      return rounded;
+    }
+  }
+
+  const dueDate = normalizeString(input.dueDate);
+  if (!dueDate || !isOverdue(dueDate)) {
+    return null;
+  }
+  const due = parseISOStrict(dueDate);
+  const today = parseISOStrict(todayISO());
+  if (!due || !today) {
+    return null;
+  }
+  const diff = differenceInCalendarDays(today, due);
+  return diff > 0 ? diff : null;
+}
+
+/**
+ * Deterministic offline fallback for a payment reminder. Uses the exact
+ * person name and formatted remaining amount, plus only supplied note and
+ * due-date/overdue context. Never invents amounts or dates.
+ */
+export function buildOfflineLendNudge(
+  input: LendNudgeInput,
+  tone: LendNudgeTone = 'friendly'
+): string {
+  const normalizedTone = normalizeLendNudgeTone(tone);
+  const personName =
+    normalizeString(input.personName)?.replace(/\s+/g, ' ') ?? 'there';
+  const remainingFormatted = formatINR(input.remainingPaise);
+  const normalizedNote = normalizeString(input.note);
+  const note = normalizedNote ? normalizedNote.slice(0, 120) : null;
+  const notePart = note ? ` (${note})` : '';
+  const rawDueDate = normalizeString(input.dueDate);
+  const dueDate =
+    rawDueDate && isValidISODate(rawDueDate) ? rawDueDate : null;
+  const daysOverdue = resolveLendDaysOverdue(input);
+  const dayWord = daysOverdue === 1 ? 'day' : 'days';
+
+  let duePart = '';
+  if (daysOverdue !== null) {
+    duePart = dueDate
+      ? `, which was due on ${formatNudgeDate(dueDate)} (${daysOverdue} ${dayWord} ago)`
+      : `, which is now ${daysOverdue} ${dayWord} overdue`;
+  } else if (dueDate) {
+    duePart = `, due on ${formatNudgeDate(dueDate)}`;
+  }
+
+  switch (normalizedTone) {
+    case 'casual':
+      return `Hey ${personName}, just a gentle reminder about the ${remainingFormatted} you owe me${notePart}${duePart}. No rush—let me know whenever you can send it.`;
+    case 'direct':
+      return `Hi ${personName}, this is a reminder that ${remainingFormatted} remains unpaid${notePart}${duePart}. Please arrange to pay it soon. Thank you.`;
+    case 'friendly':
+    default:
+      return `Hi ${personName}, hope you're doing well. A friendly reminder that ${remainingFormatted} is still pending from our lend${notePart}${duePart}. Whenever it's convenient, please send it over. Thank you!`;
+  }
+}
+
+function buildLendNudgeSystemPrompt(): string {
+  return [
+    'You draft a short, ready-to-send payment reminder message from the user to a friend about an unpaid lend.',
+    'Return ONLY a JSON object with the shape {"message": "..."} and no markdown or extra text. The message must be 1-2 natural sentences containing only the reminder text.',
+    'Use the exact person name and exact remaining amount text supplied in the user message. You may mention the note, due date, and days overdue only when they are supplied.',
+    'Never invent amounts, dates, deadlines, interest, fees, threats, or other facts. Never claim payment was received and never promise a waiver.',
+    'Tone guidance: casual = light and relaxed; friendly = warm and polite; direct = brief, clear, and firm but respectful.',
+  ].join('\n');
+}
+
+function buildLendNudgeUserPrompt(
+  input: LendNudgeInput,
+  tone: LendNudgeTone
+): string {
+  const personName =
+    normalizeString(input.personName)?.replace(/\s+/g, ' ') ?? 'there';
+  const lines = [
+    `Tone: ${tone}`,
+    `Person name: ${personName}`,
+    `Exact remaining amount: ${formatINR(input.remainingPaise)}`,
+  ];
+
+  const note = normalizeString(input.note);
+  if (note) {
+    lines.push(`Note: ${note.slice(0, 200)}`);
+  }
+  const dueDate = normalizeString(input.dueDate);
+  if (dueDate && isValidISODate(dueDate)) {
+    lines.push(`Due date (YYYY-MM-DD): ${dueDate}`);
+  }
+  const daysOverdue = resolveLendDaysOverdue(input);
+  if (daysOverdue !== null) {
+    lines.push(`Days overdue: ${daysOverdue}`);
+  }
+
+  return lines.join('\n');
+}
+
+const lendNudgeMessageSchema = z.object({
+  message: z.string().trim().min(1).max(800),
+});
+
+function extractLendNudgeMessage(rawOutput: string): string | null {
+  const trimmed = rawOutput.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (trimmed.includes('{')) {
+    const objectCandidate = extractJsonObject(trimmed);
+    try {
+      const parsed: unknown = JSON.parse(objectCandidate);
+      const validation = lendNudgeMessageSchema.safeParse(parsed);
+      if (validation.success) {
+        return validation.data.message;
+      }
+    } catch {
+      // Fall through to plain-text handling.
+    }
+    if (trimmed.startsWith('{') || trimmed.startsWith('```')) {
+      return null;
+    }
+  }
+
+  let text = trimmed;
+  const fenced = text.match(/^```(?:\w+)?\s*([\s\S]*?)\s*```$/);
+  if (fenced?.[1]) {
+    text = fenced[1].trim();
+  }
+  if (
+    text.length >= 2 &&
+    ((text.startsWith('"') && text.endsWith('"')) ||
+      (text.startsWith("'") && text.endsWith("'")))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  return text.length > 0 && text.length <= 800 ? text : null;
+}
+
+/**
+ * Drafts a short lend reminder via the configured OpenAI-compatible endpoint.
+ * Falls back to the deterministic offline template (and still logs the
+ * attempt/latency to `ai_log` with feature `lend_nudge`) on missing API key,
+ * timeout, network/provider failure, or invalid output.
+ */
+export async function draftLendNudge(
+  db: SQLiteDatabase,
+  input: LendNudgeInput,
+  tone: LendNudgeTone
+): Promise<DraftLendNudgeResult> {
+  const normalizedTone = normalizeLendNudgeTone(tone);
+  const userPrompt = buildLendNudgeUserPrompt(input, normalizedTone);
+  const startedAt = Date.now();
+  let rawOutput: string | null = null;
+
+  try {
+    if (!Number.isInteger(input.remainingPaise) || input.remainingPaise <= 0) {
+      throw new Error('Remaining amount must be a positive integer in paise.');
+    }
+
+    const apiKey = await getApiKey();
+    if (!apiKey) {
+      throw new Error('No API key saved. Add one in Settings.');
+    }
+
+    const config = await getAiConfig(db);
+    if (!config.model) {
+      throw new Error('No AI model configured. Add one in Settings.');
+    }
+    const url = buildChatCompletionsUrl(config.baseUrl);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      AI_REQUEST_TIMEOUT_MS
+    );
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            {
+              role: 'system',
+              content: buildLendNudgeSystemPrompt(),
+            },
+            {
+              role: 'user',
+              content: userPrompt,
+            },
+          ],
+        }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new Error(
+          `Request timed out after ${Math.round(AI_REQUEST_TIMEOUT_MS / 1000)}s.`
+        );
+      }
+      throw new Error(
+        'Network request failed. Check the base URL and your connection.'
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!response.ok) {
+      const detail = await readErrorMessage(response);
+      throw new Error(`AI request failed (${response.status}): ${detail}`);
+    }
+
+    const responseText = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(responseText);
+    } catch {
+      throw new Error('AI provider returned a non-JSON response.');
+    }
+
+    rawOutput = extractAssistantContent(payload);
+    if (!rawOutput) {
+      throw new Error('AI provider returned an empty response.');
+    }
+
+    const message = extractLendNudgeMessage(rawOutput);
+    if (!message) {
+      throw new Error('AI provider returned an empty or invalid reminder draft.');
+    }
+
+    const latencyMs = Date.now() - startedAt;
+    await safeLogAiEvent(db, {
+      feature: LEND_NUDGE_FEATURE,
+      input_text: userPrompt,
+      raw_output: rawOutput,
+      parsed_json: JSON.stringify({ message, tone: normalizedTone }),
+      accepted: true,
+      edited: false,
+      latency_ms: latencyMs,
+      error: null,
+    });
+
+    return { ok: true, message, usedFallback: false };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const errorMessage =
+      err instanceof Error ? err.message : 'Could not draft reminder with AI.';
+    const fallbackMessage = buildOfflineLendNudge(input, normalizedTone);
+
+    await safeLogAiEvent(db, {
+      feature: LEND_NUDGE_FEATURE,
+      input_text: userPrompt,
+      raw_output: rawOutput,
+      parsed_json: null,
+      accepted: false,
+      edited: false,
+      latency_ms: latencyMs,
+      error: errorMessage,
+    });
+
+    return { ok: true, message: fallbackMessage, usedFallback: true };
   }
 }
 

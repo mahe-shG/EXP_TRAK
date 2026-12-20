@@ -36,6 +36,8 @@ import {
   type PersonLedger,
 } from '../../src/db/lends';
 import { safeRefreshReminders } from '../../src/services/notifications';
+import { LendNudgeModal } from '../../src/components/LendNudgeModal';
+import type { LendNudgeInput } from '../../src/services/ai';
 import {
   formatDisplayDate,
   parseISOStrict,
@@ -100,6 +102,11 @@ export default function PersonLedgerScreen() {
   const [repayError, setRepayError] = useState<string | null>(null);
   const [isSubmittingRepay, setIsSubmittingRepay] = useState(false);
 
+  // Lend nudge bottom-sheet state
+  const [nudgeTarget, setNudgeTarget] = useState<LendWithRepayments | null>(
+    null
+  );
+
   const loadLedger = useCallback(async () => {
     if (!isValidPersonId) {
       setIsLoading(false);
@@ -137,6 +144,21 @@ export default function PersonLedgerScreen() {
     setRepayTarget(null);
     setRepayError(null);
   }, [isSubmittingRepay]);
+
+  const openNudgeSheet = useCallback((lend: LendWithRepayments) => {
+    if (
+      lend.direction !== 'lent' ||
+      lend.status !== 'pending' ||
+      lend.pendingAmount <= 0
+    ) {
+      return;
+    }
+    setNudgeTarget(lend);
+  }, []);
+
+  const closeNudgeSheet = useCallback(() => {
+    setNudgeTarget(null);
+  }, []);
 
   const handleConfirmRepayment = useCallback(async () => {
     if (!repayTarget) return;
@@ -264,6 +286,18 @@ export default function PersonLedgerScreen() {
     [ledger]
   );
 
+  const nudgeInput = useMemo<LendNudgeInput | null>(() => {
+    if (!nudgeTarget || !person || nudgeTarget.pendingAmount <= 0) {
+      return null;
+    }
+    return {
+      personName: person.name,
+      remainingPaise: nudgeTarget.pendingAmount,
+      note: nudgeTarget.note,
+      dueDate: nudgeTarget.due_date,
+    };
+  }, [nudgeTarget, person]);
+
   if (isLoading) {
     return (
       <ScreenContainer edges={['bottom', 'left', 'right']} style={styles.center}>
@@ -361,17 +395,28 @@ export default function PersonLedgerScreen() {
             ) : null}
           </View>
 
-          <Pressable
-            onPress={() => handleDelete(lend)}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityRole="button"
-            accessibilityLabel="Delete lend"
-            style={styles.deleteTouch}
-          >
-            <Text style={[typography.badge, { color: theme.colors.danger }]}>
-              Delete
-            </Text>
-          </Pressable>
+          <View style={styles.lendHeaderActions}>
+            {isLent && isPending && lend.pendingAmount > 0 ? (
+              <AppButton
+                label="Nudge"
+                variant="secondary"
+                onPress={() => openNudgeSheet(lend)}
+                style={styles.nudgeBtn}
+                accessibilityLabel={`Draft nudge for ${person.name}`}
+              />
+            ) : null}
+            <Pressable
+              onPress={() => handleDelete(lend)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Delete lend"
+              style={styles.deleteTouch}
+            >
+              <Text style={[typography.badge, { color: theme.colors.danger }]}>
+                Delete
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {lend.note ? (
@@ -821,6 +866,12 @@ export default function PersonLedgerScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <LendNudgeModal
+        visible={nudgeInput !== null}
+        target={nudgeInput}
+        onRequestClose={closeNudgeSheet}
+      />
     </ScreenContainer>
   );
 }
@@ -873,9 +924,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  lendHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  nudgeBtn: {
+    minHeight: layout.minTouchTarget,
+    minWidth: 72,
+    paddingHorizontal: spacing.md,
+  },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    flexShrink: 1,
     gap: spacing.xs,
   },
   badge: {
