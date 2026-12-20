@@ -14,7 +14,7 @@ export interface AmountTextProps {
   compact?: boolean;
   /** Render `₹••••` while the global privacy mask is on. Defaults to `true`. */
   respectMask?: boolean;
-  /** Fit on one line, shrinking font for hero numbers. */
+  /** Fit on one line, shrinking font with tight tracking for hero numbers. */
   fit?: boolean;
   style?: StyleProp<TextStyle>;
   accessibilityLabel?: string;
@@ -69,8 +69,8 @@ export function AmountText({
         accessibilityLabel ?? (isMasked ? 'Amount hidden' : undefined)
       }
       style={[
-        theme.typography.numeric,
-        { color: colorMap[tone] },
+        styles.base,
+        { fontFamily: theme.fonts.semiBold, color: colorMap[tone] },
         fit && styles.fit,
         style,
       ]}
@@ -81,7 +81,11 @@ export function AmountText({
 }
 
 const styles = StyleSheet.create({
+  base: {
+    fontVariant: ['tabular-nums'],
+  },
   fit: {
     flexShrink: 1,
+    letterSpacing: -0.8,
   },
 });

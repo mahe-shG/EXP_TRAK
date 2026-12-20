@@ -1,3 +1,4 @@
+import { Wallet } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import {
   StyleSheet,
@@ -13,42 +14,54 @@ import { useTheme } from './ThemeProvider';
 export interface EmptyStateProps {
   title: string;
   subtitle?: string;
-  /** Optional custom glyph/node; defaults to a subtle ₹ badge. */
+  /** Optional custom Lucide icon/node; defaults to Wallet inside a tinted circle. */
   icon?: ReactNode;
+  /** Accent tint for the icon circle (hex color). Defaults to `theme.colors.accent`. */
+  tintColor?: string;
   actionLabel?: string;
   onAction?: () => void;
   style?: StyleProp<ViewStyle>;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const cleaned = hex.replace('#', '');
+  if (cleaned.length !== 6) {
+    return `rgba(16, 185, 129, ${alpha})`;
+  }
+  const r = parseInt(cleaned.slice(0, 2), 16);
+  const g = parseInt(cleaned.slice(2, 4), 16);
+  const b = parseInt(cleaned.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export function EmptyState({
   title,
   subtitle,
   icon,
+  tintColor,
   actionLabel,
   onAction,
   style,
 }: EmptyStateProps) {
   const { theme } = useTheme();
+  const resolvedTint = tintColor ?? theme.colors.accent;
+  const circleBg = hexToRgba(resolvedTint, theme.isDark ? 0.14 : 0.12);
 
   return (
-    <View style={[styles.container, { paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl }, style]}>
+    <View
+      style={[
+        styles.container,
+        { paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
+        style,
+      ]}
+    >
       <View
-        style={[
-          styles.symbol,
-          { backgroundColor: theme.colors.surfaceElevated },
-        ]}
+        style={[styles.symbol, { backgroundColor: circleBg }]}
         accessible={false}
         importantForAccessibility="no"
       >
         {icon ?? (
-          <Text
-            style={[
-              theme.typography.title,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            ₹
-          </Text>
+          <Wallet size={26} color={resolvedTint} strokeWidth={1.8} />
         )}
       </View>
 
@@ -92,9 +105,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   symbol: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,

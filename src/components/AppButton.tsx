@@ -1,13 +1,23 @@
+import * as Haptics from 'expo-haptics';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { radii } from '../constants/theme';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { layout, motion, radii } from '../constants/theme';
 import { useTheme } from './ThemeProvider';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type AppButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost';
 
@@ -31,7 +41,13 @@ export function AppButton({
   accessibilityLabel,
 }: AppButtonProps) {
   const { theme } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const scale = useSharedValue(1);
   const isDisabled = disabled || loading;
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const backgroundColor =
     variant === 'primary'
@@ -44,7 +60,7 @@ export function AppButton({
 
   const borderColor =
     variant === 'secondary'
-      ? theme.colors.border
+      ? theme.colors.borderHairline
       : variant === 'destructive' || variant === 'primary'
         ? backgroundColor
         : 'transparent';
@@ -56,45 +72,71 @@ export function AppButton({
         ? theme.colors.accent
         : theme.colors.textPrimary;
 
+  const handlePress = () => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+        // Ignore on devices/simulators without haptic feedback.
+      });
+    }
+    onPress();
+  };
+
   return (
-    <Pressable
-      onPress={onPress}
+    <AnimatedPressable
+      onPress={handlePress}
+      onPressIn={() => {
+        if (!isDisabled && !reducedMotion) {
+          scale.value = withSpring(motion.pressScaleButton, motion.springPress);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          scale.value = withSpring(1, motion.springPress);
+        }
+      }}
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={({ pressed }) => [
+      style={[
         styles.button,
-        theme.typography.body,
         {
           backgroundColor,
           borderColor,
-          borderWidth: 1,
+          borderWidth: variant === 'secondary' ? StyleSheet.hairlineWidth : 0,
           borderRadius: radii.control,
-          opacity: isDisabled ? 0.5 : pressed ? 0.85 : 1,
+          opacity: isDisabled ? 0.5 : 1,
         },
+        animatedStyle,
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : (
-        <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+        <Text
+          style={[
+            theme.typography.body,
+            styles.label,
+            { fontFamily: theme.fonts.semiBold, color: textColor },
+          ]}
+        >
+          {label}
+        </Text>
       )}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 48,
+    minHeight: layout.minTouchTarget,
     paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   label: {
-    fontSize: 15,
     fontWeight: '600',
   },
 });

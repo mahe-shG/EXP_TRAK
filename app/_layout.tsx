@@ -1,5 +1,13 @@
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -9,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../src/components';
 import { ThemeProvider, useTheme } from '../src/components/ThemeProvider';
 import { layout, spacing } from '../src/constants/theme';
@@ -22,54 +30,18 @@ import {
 } from '../src/services/notifications';
 import { authenticateAppLock } from '../src/services/security';
 
-configureNotificationHandler();
+if (Platform.OS !== 'web') {
+  configureNotificationHandler();
+  void SplashScreen.preventAutoHideAsync().catch(() => {
+    // Ignore if splash screen is already prevented or unavailable.
+  });
+}
 
 const LOCK_BACKGROUND_TIMEOUT_MS = 30_000;
 
-function NotificationBridge() {
-  const db = useSQLiteContext();
+function NativeNotificationListener() {
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledIdRef = useRef<string | null>(null);
-  const appStateRef = useRef<string | null | undefined>(AppState.currentState);
-  const catchUpStartedRef = useRef(false);
-
-  useEffect(() => {
-    if (catchUpStartedRef.current) {
-      return;
-    }
-    catchUpStartedRef.current = true;
-    void (async () => {
-      try {
-        const result = await runRecurringCatchUp(db);
-        if (__DEV__ && result.insertedCount > 0) {
-          console.log(
-            '[Recurring] Generated entries on startup:',
-            result.insertedCount
-          );
-        }
-      } catch (err) {
-        console.warn('[Recurring] Startup catch-up failed', err);
-      }
-    })();
-  }, [db]);
-
-  useEffect(() => {
-    safeRefreshReminders(db);
-
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (
-        appStateRef.current?.match(/inactive|background/) &&
-        nextState === 'active'
-      ) {
-        safeRefreshReminders(db);
-      }
-      appStateRef.current = nextState;
-    });
-
-    return () => {
-      sub.remove();
-    };
-  }, [db]);
 
   useEffect(() => {
     if (!lastResponse) {
@@ -101,6 +73,59 @@ function NotificationBridge() {
   }, [lastResponse]);
 
   return null;
+}
+
+function NotificationBridge() {
+  const db = useSQLiteContext();
+  const appStateRef = useRef<string | null | undefined>(AppState.currentState);
+  const catchUpStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (catchUpStartedRef.current) {
+      return;
+    }
+    catchUpStartedRef.current = true;
+    void (async () => {
+      try {
+        const result = await runRecurringCatchUp(db);
+        if (__DEV__ && result.insertedCount > 0) {
+          console.log(
+            '[Recurring] Generated entries on startup:',
+            result.insertedCount
+          );
+        }
+      } catch (err) {
+        console.warn('[Recurring] Startup catch-up failed', err);
+      }
+    })();
+  }, [db]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    safeRefreshReminders(db);
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (
+        appStateRef.current?.match(/inactive|background/) &&
+        nextState === 'active'
+      ) {
+        safeRefreshReminders(db);
+      }
+      appStateRef.current = nextState;
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [db]);
+
+  if (Platform.OS === 'web') {
+    return null;
+  }
+
+  return <NativeNotificationListener />;
 }
 
 function AppLockGate({ children }: { children: ReactNode }) {
@@ -343,6 +368,25 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+  });
+
+  useEffect(() => {
+    if ((fontsLoaded || fontError) && Platform.OS !== 'web') {
+      void SplashScreen.hideAsync().catch(() => {
+        // Ignore if splash screen is already hidden.
+      });
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError && Platform.OS !== 'web') {
+    return null;
+  }
+
   return (
     <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
       <ThemeProvider>

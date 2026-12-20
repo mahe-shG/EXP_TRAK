@@ -24,3 +24,6 @@ export type { EmptyStateProps } from './EmptyState';
 
 export { Snackbar } from './Snackbar';
 export type { SnackbarProps } from './Snackbar';
+
+export { CategoryIconBadge, getCategoryVisual } from './CategoryIconBadge';
+export type { CategoryIconBadgeProps } from './CategoryIconBadge';

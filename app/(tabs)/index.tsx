@@ -1,9 +1,22 @@
 import { format, isToday, isValid, isYesterday, parse, parseISO } from 'date-fns';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Plus,
+  Search,
+  Sparkles,
+} from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   SectionList,
@@ -12,10 +25,18 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AmountText,
   AppButton,
-  Card,
+  CategoryIconBadge,
   Chip,
   EmptyState,
   ScreenContainer,
@@ -39,6 +60,8 @@ import {
 import { getPendingTotals, type PendingTotals } from '../../src/db/lends';
 import { consumeLastDeletedExpense } from '../../src/utils/undo';
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 interface ExpenseSection {
   title: string;
   date: string;
@@ -51,6 +74,15 @@ const ALL_CATEGORIES = [
 ];
 
 const UNDO_TIMEOUT_MS = 5000;
+
+function lightHaptic(): void {
+  if (Platform.OS === 'web') {
+    return;
+  }
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+    // Ignore on devices without haptics.
+  });
+}
 
 function isValidIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -66,10 +98,10 @@ function formatDayHeader(isoDate: string): string {
     return isoDate;
   }
   if (isToday(parsed)) {
-    return `Today, ${format(parsed, 'd MMM')}`;
+    return 'Today';
   }
   if (isYesterday(parsed)) {
-    return `Yesterday, ${format(parsed, 'd MMM')}`;
+    return 'Yesterday';
   }
   return format(parsed, 'EEE, d MMM yyyy');
 }
@@ -102,104 +134,97 @@ function formatPaymentMode(mode: Expense['payment_mode']): string | null {
 
 const rowStyles = StyleSheet.create({
   row: {
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 8,
+    minHeight: 62,
+    paddingVertical: 11,
+    paddingHorizontal: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
   },
   rowPressed: {
-    opacity: 0.75,
+    opacity: 0.7,
   },
-  rowLeft: {
+  rowCenter: {
     flex: 1,
+    gap: 2,
   },
-  category: {
-    fontWeight: '600',
-  },
-  note: {
-    marginTop: 2,
-  },
-  paymentMode: {
-    marginTop: 2,
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   amount: {
     fontSize: 15,
-    fontWeight: '600',
   },
 });
 
 const ExpenseRow = React.memo(function ExpenseRow({
   item,
+  index,
+  isFirstInSection,
   onPress,
 }: {
   item: Expense;
+  index: number;
+  isFirstInSection: boolean;
   onPress: (id: number) => void;
 }) {
   const { theme } = useTheme();
+  const reducedMotion = useReducedMotion();
   const isIncome = item.type === 'income';
   const paymentMode = formatPaymentMode(item.payment_mode);
+  const subtitle = [item.note?.trim(), paymentMode].filter(Boolean).join(' · ');
+
+  const entering = reducedMotion
+    ? undefined
+    : FadeInDown.duration(240).delay(Math.min(index, 8) * 28);
 
   return (
-    <Pressable
-      onPress={() => onPress(item.id)}
-      style={({ pressed }) => [
-        rowStyles.row,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-        },
-        pressed && rowStyles.rowPressed,
-      ]}
-      accessibilityRole="button"
-    >
-      <View style={rowStyles.rowLeft}>
-        <Text
-          style={[
-            theme.typography.body,
-            rowStyles.category,
-            { color: theme.colors.textPrimary },
-          ]}
-          numberOfLines={1}
-        >
-          {item.category}
-        </Text>
-        {item.note ? (
+    <Animated.View entering={entering}>
+      <Pressable
+        onPress={() => onPress(item.id)}
+        style={({ pressed }) => [
+          rowStyles.row,
+          !isFirstInSection && {
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: theme.colors.borderHairline,
+          },
+          pressed && rowStyles.rowPressed,
+        ]}
+        accessibilityRole="button"
+      >
+        <CategoryIconBadge category={item.category} />
+
+        <View style={rowStyles.rowCenter}>
           <Text
-            style={[
-              theme.typography.meta,
-              rowStyles.note,
-              { color: theme.colors.textSecondary },
-            ]}
+            style={[theme.typography.body, { color: theme.colors.textPrimary }]}
             numberOfLines={1}
           >
-            {item.note}
+            {item.category}
           </Text>
-        ) : null}
-        {paymentMode ? (
-          <Text
-            style={[
-              theme.typography.badge,
-              rowStyles.paymentMode,
-              { color: theme.colors.textSecondary },
-            ]}
-          >
-            {paymentMode}
-          </Text>
-        ) : null}
-      </View>
-      <AmountText
-        paise={item.amount}
-        tone={isIncome ? 'income' : 'expense'}
-        signed
-        style={rowStyles.amount}
-      />
-    </Pressable>
+          {subtitle ? (
+            <View style={rowStyles.metaRow}>
+              <Text
+                style={[
+                  theme.typography.meta,
+                  { color: theme.colors.textSecondary, flexShrink: 1 },
+                ]}
+                numberOfLines={1}
+              >
+                {subtitle}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <AmountText
+          paise={item.amount}
+          tone={isIncome ? 'income' : 'expense'}
+          signed
+          style={rowStyles.amount}
+        />
+      </Pressable>
+    </Animated.View>
   );
 });
 
@@ -219,10 +244,15 @@ const INITIAL_LENT_TOTALS: PendingTotals = {
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
-  const { theme } = useTheme();
+  const { theme, privacyMask, setPrivacyMask } = useTheme();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const fabScale = useSharedValue(1);
   const styles = useMemo(() => createStyles(theme), [theme]);
+
   const [totals, setTotals] = useState<MonthTotals>(INITIAL_TOTALS);
-  const [lentTotals, setLentTotals] = useState<PendingTotals>(INITIAL_LENT_TOTALS);
+  const [lentTotals, setLentTotals] =
+    useState<PendingTotals>(INITIAL_LENT_TOTALS);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -263,6 +293,10 @@ export default function HomeScreen() {
   const hasActiveFilters = Boolean(
     searchQuery.trim() || selectedCategory !== 'All' || hasDateRange
   );
+
+  const fabAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.value }],
+  }));
 
   useEffect(() => {
     return () => {
@@ -374,6 +408,11 @@ export default function HomeScreen() {
     dateFilterError,
   ]);
 
+  const handleTogglePrivacy = useCallback(() => {
+    lightHaptic();
+    void setPrivacyMask(!privacyMask);
+  }, [privacyMask, setPrivacyMask]);
+
   const handleRetry = useCallback(() => {
     setRefreshTick((t) => t + 1);
   }, []);
@@ -387,6 +426,7 @@ export default function HomeScreen() {
   }, []);
 
   const handleOpenAiQuickAdd = useCallback(() => {
+    lightHaptic();
     setAiQuickAddVisible(true);
   }, []);
 
@@ -429,60 +469,171 @@ export default function HomeScreen() {
   }, []);
 
   const renderItem = useCallback(
-    ({ item }: { item: Expense }) => (
-      <ExpenseRow item={item} onPress={handleRowPress} />
+    ({ item, index }: { item: Expense; index: number }) => (
+      <ExpenseRow
+        item={item}
+        index={index}
+        isFirstInSection={index === 0}
+        onPress={handleRowPress}
+      />
     ),
     [handleRowPress]
   );
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: ExpenseSection }) => (
-      <Text style={styles.sectionHeader}>{section.title}</Text>
+      <View style={styles.sectionHeaderWrap}>
+        <Text style={styles.sectionHeader}>{section.title}</Text>
+      </View>
     ),
     [styles]
   );
 
+  const heroColors: readonly [string, string, string] = theme.isDark
+    ? ['#12151C', '#0F1C1A', '#112620']
+    : ['#FFFFFF', '#F2FAF7', '#E5F5EE'];
+
   const listHeaderElement = useMemo(
     () => (
       <View>
-        <Card style={styles.summaryCard}>
-          <Text style={styles.monthLabel}>
-            {currentMonthLabel} (current month)
-          </Text>
-          <Text style={styles.balanceLabel}>Balance</Text>
-          <AmountText
-            paise={totals.balance}
-            tone={totals.balance < 0 ? 'expense' : 'neutral'}
-            fit
-            style={styles.balanceValue}
-          />
-          <View style={styles.summaryRow}>
-            <View style={styles.summaryCol}>
-              <Text style={styles.statLabel}>Spent</Text>
-              <AmountText
-                paise={totals.spent}
-                tone="expense"
-                style={styles.statValue}
-              />
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeInDown.duration(260)}
+        >
+          <LinearGradient
+            colors={heroColors}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.heroCard}
+          >
+            <View style={styles.heroTopRow}>
+              <View>
+                <Text style={styles.monthEyebrow}>{currentMonthLabel}</Text>
+                <Text style={styles.balanceLabel}>Net Balance</Text>
+              </View>
+              <Pressable
+                onPress={handleTogglePrivacy}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  privacyMask ? 'Show amounts' : 'Hide amounts'
+                }
+                style={({ pressed }) => [
+                  styles.eyeButton,
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                {privacyMask ? (
+                  <EyeOff
+                    size={19}
+                    color={theme.colors.textSecondary}
+                    strokeWidth={1.8}
+                  />
+                ) : (
+                  <Eye
+                    size={19}
+                    color={theme.colors.textSecondary}
+                    strokeWidth={1.8}
+                  />
+                )}
+              </Pressable>
             </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryCol}>
-              <Text style={styles.statLabel}>Income</Text>
-              <AmountText
-                paise={totals.income}
-                tone="income"
-                style={styles.statValue}
-              />
-            </View>
-          </View>
-        </Card>
 
-        <View style={styles.aiAddRow}>
-          <Chip label="AI Add" active onPress={handleOpenAiQuickAdd} />
+            <AmountText
+              paise={totals.balance}
+              tone={totals.balance < 0 ? 'expense' : 'neutral'}
+              respectMask
+              fit
+              style={styles.balanceValue}
+            />
+
+            <View style={styles.statsRow}>
+              <View style={styles.statPill}>
+                <View
+                  style={[
+                    styles.statIconWrap,
+                    {
+                      backgroundColor: theme.isDark
+                        ? 'rgba(16, 185, 129, 0.16)'
+                        : 'rgba(5, 150, 105, 0.12)',
+                    },
+                  ]}
+                >
+                  <ArrowDownLeft
+                    size={15}
+                    color={theme.colors.income}
+                    strokeWidth={2.2}
+                  />
+                </View>
+                <View style={styles.statTextWrap}>
+                  <Text style={styles.statLabel}>Income</Text>
+                  <AmountText
+                    paise={totals.income}
+                    tone="income"
+                    respectMask
+                    fit
+                    style={styles.statValue}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.statPill}>
+                <View
+                  style={[
+                    styles.statIconWrap,
+                    {
+                      backgroundColor: theme.isDark
+                        ? 'rgba(244, 63, 94, 0.16)'
+                        : 'rgba(225, 29, 72, 0.12)',
+                    },
+                  ]}
+                >
+                  <ArrowUpRight
+                    size={15}
+                    color={theme.colors.expense}
+                    strokeWidth={2.2}
+                  />
+                </View>
+                <View style={styles.statTextWrap}>
+                  <Text style={styles.statLabel}>Spent</Text>
+                  <AmountText
+                    paise={totals.spent}
+                    tone="expense"
+                    respectMask
+                    fit
+                    style={styles.statValue}
+                  />
+                </View>
+              </View>
+            </View>
+          </LinearGradient>
+        </Animated.View>
+
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : FadeInDown.duration(260).delay(50)
+          }
+          style={styles.quickActionRow}
+        >
+          <Pressable
+            onPress={handleOpenAiQuickAdd}
+            accessibilityRole="button"
+            accessibilityLabel="AI Quick Add"
+            style={({ pressed }) => [
+              styles.aiPill,
+              pressed && { opacity: 0.78 },
+            ]}
+          >
+            <Sparkles
+              size={16}
+              color={theme.colors.accent}
+              strokeWidth={1.9}
+            />
+            <Text style={styles.aiPillText}>AI Quick Add</Text>
+          </Pressable>
           <Text style={styles.aiAddHint} numberOfLines={1}>
-            Describe it, then confirm before saving
+            Parse text & confirm before saving
           </Text>
-        </View>
+        </Animated.View>
 
         {lentTotals.owedToMe > 0 || lentTotals.owedByMe > 0 ? (
           <Pressable
@@ -491,7 +642,7 @@ export default function HomeScreen() {
             accessibilityLabel="View lent and borrowed ledger"
             style={({ pressed }) => [
               styles.lentPill,
-              { opacity: pressed ? 0.8 : 1 },
+              { opacity: pressed ? 0.78 : 1 },
             ]}
           >
             <Text style={styles.lentPillText} numberOfLines={1}>
@@ -506,7 +657,9 @@ export default function HomeScreen() {
                   />
                 </>
               ) : null}
-              {lentTotals.owedToMe > 0 && lentTotals.owedByMe > 0 ? '  •  ' : null}
+              {lentTotals.owedToMe > 0 && lentTotals.owedByMe > 0
+                ? '  ·  '
+                : null}
               {lentTotals.owedByMe > 0 ? (
                 <>
                   {'You owe '}
@@ -519,20 +672,32 @@ export default function HomeScreen() {
                 </>
               ) : null}
             </Text>
+            <ChevronRight
+              size={16}
+              color={theme.colors.textSecondary}
+              strokeWidth={1.8}
+            />
           </Pressable>
         ) : null}
 
         <View style={styles.filterSection}>
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search by note..."
-            placeholderTextColor={theme.colors.textSecondary}
-            style={styles.searchInput}
-            clearButtonMode="while-editing"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <View style={styles.searchWrap}>
+            <Search
+              size={17}
+              color={theme.colors.textSecondary}
+              strokeWidth={1.8}
+            />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search by note..."
+              placeholderTextColor={theme.colors.textSecondary}
+              style={styles.searchInput}
+              clearButtonMode="while-editing"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
 
           <ScrollView
             horizontal
@@ -600,7 +765,11 @@ export default function HomeScreen() {
       </View>
     ),
     [
+      reducedMotion,
+      heroColors,
       currentMonthLabel,
+      privacyMask,
+      handleTogglePrivacy,
       totals,
       lentTotals,
       searchQuery,
@@ -614,7 +783,11 @@ export default function HomeScreen() {
       endDate,
       dateFilterError,
       styles,
+      theme.colors.accent,
+      theme.colors.expense,
+      theme.colors.income,
       theme.colors.textSecondary,
+      theme.isDark,
     ]
   );
 
@@ -653,11 +826,21 @@ export default function HomeScreen() {
         subtitle="Tap the + button to add your first expense or income."
       />
     );
-  }, [hasLoaded, error, handleRetry, hasActiveFilters, styles, theme.colors.accent]);
+  }, [
+    hasLoaded,
+    error,
+    handleRetry,
+    hasActiveFilters,
+    styles,
+    theme.colors.accent,
+  ]);
 
   const handleAddPress = useCallback(() => {
+    lightHaptic();
     router.push('/add-expense');
   }, []);
+
+  const tabBarClearance = Math.max(insets.bottom, 10) + 78;
 
   return (
     <ScreenContainer padded={false} edges={['left', 'right']}>
@@ -671,10 +854,12 @@ export default function HomeScreen() {
         ListEmptyComponent={renderEmpty}
         contentContainerStyle={[
           styles.listContent,
-          pendingUndo !== null && styles.listContentWithSnackbar,
+          { paddingBottom: tabBarClearance + 76 },
+          pendingUndo !== null && { paddingBottom: tabBarClearance + 136 },
         ]}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       />
 
       <Snackbar
@@ -682,20 +867,31 @@ export default function HomeScreen() {
         message="Entry deleted"
         actionLabel="Undo"
         onAction={handleUndo}
+        bottomOffset={tabBarClearance}
       />
 
-      <Pressable
+      <AnimatedPressable
         onPress={handleAddPress}
-        style={({ pressed }) => [
+        onPressIn={() => {
+          if (!reducedMotion) {
+            fabScale.value = withSpring(0.92, theme.motion.springPress);
+          }
+        }}
+        onPressOut={() => {
+          if (!reducedMotion) {
+            fabScale.value = withSpring(1, theme.motion.springPress);
+          }
+        }}
+        style={[
           styles.fab,
-          pendingUndo !== null && styles.fabRaised,
-          pressed && styles.fabPressed,
+          { bottom: pendingUndo !== null ? tabBarClearance + 64 : tabBarClearance },
+          fabAnimatedStyle,
         ]}
         accessibilityRole="button"
         accessibilityLabel="Add expense"
       >
-        <Text style={styles.fabText}>+</Text>
-      </Pressable>
+        <Plus size={26} color={theme.colors.onAccent} strokeWidth={2.4} />
+      </AnimatedPressable>
 
       <AiQuickAddModal
         visible={aiQuickAddVisible}
@@ -715,97 +911,156 @@ function createStyles(theme: AppTheme) {
     },
     listContent: {
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.lg,
-      paddingBottom: layout.bottomListPadding,
+      paddingTop: spacing.md,
       flexGrow: 1,
     },
-    listContentWithSnackbar: {
-      paddingBottom: layout.bottomListPadding + 60,
-    },
-    summaryCard: {
+    heroCard: {
+      borderRadius: radii.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderHairline,
+      padding: spacing.lg,
       marginBottom: spacing.md,
     },
-    aiAddRow: {
+    heroTopRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      marginBottom: spacing.xs,
+    },
+    monthEyebrow: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      marginBottom: 2,
+    },
+    balanceLabel: {
+      ...typography.meta,
+      color: colors.textSecondary,
+    },
+    eyeButton: {
+      width: 48,
+      height: 48,
+      marginTop: -8,
+      marginRight: -8,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    balanceValue: {
+      ...typography.hero,
+      letterSpacing: -0.5,
+      marginBottom: spacing.lg,
+    },
+    statsRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    statPill: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: theme.isDark
+        ? 'rgba(255, 255, 255, 0.05)'
+        : 'rgba(255, 255, 255, 0.72)',
+      borderRadius: radii.control,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderHairline,
+      paddingVertical: 10,
+      paddingHorizontal: 10,
+    },
+    statIconWrap: {
+      width: 30,
+      height: 30,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    statTextWrap: {
+      flex: 1,
+      minWidth: 0,
+    },
+    statLabel: {
+      ...typography.badge,
+      color: colors.textSecondary,
+      fontSize: 11,
+      marginBottom: 1,
+    },
+    statValue: {
+      ...typography.body,
+      fontFamily: theme.fonts.semiBold,
+      fontSize: 14,
+    },
+    quickActionRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
       marginBottom: spacing.md,
+    },
+    aiPill: {
+      minHeight: 42,
+      paddingHorizontal: 14,
+      borderRadius: radii.pill,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: theme.isDark
+        ? 'rgba(16, 185, 129, 0.14)'
+        : 'rgba(5, 150, 105, 0.10)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.isDark
+        ? 'rgba(16, 185, 129, 0.30)'
+        : 'rgba(5, 150, 105, 0.25)',
+    },
+    aiPillText: {
+      ...typography.badge,
+      color: colors.accent,
     },
     aiAddHint: {
       ...typography.meta,
       color: colors.textSecondary,
       flex: 1,
     },
-    monthLabel: {
-      ...typography.meta,
-      color: colors.textSecondary,
-      marginBottom: spacing.sm,
-    },
-    balanceLabel: {
-      ...typography.meta,
-      color: colors.textSecondary,
-    },
-    balanceValue: {
-      ...typography.hero,
-      marginTop: 2,
-      marginBottom: spacing.lg,
-    },
-    summaryRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      paddingTop: spacing.md,
-    },
-    summaryCol: {
-      flex: 1,
-    },
-    summaryDivider: {
-      width: StyleSheet.hairlineWidth,
-      height: 36,
-      backgroundColor: colors.border,
-      marginHorizontal: spacing.md,
-    },
-    statLabel: {
-      ...typography.badge,
-      color: colors.textSecondary,
-      marginBottom: 2,
-    },
-    statValue: {
-      ...typography.section,
-    },
     lentPill: {
       minHeight: layout.minTouchTarget,
       borderRadius: radii.control,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderHairline,
       backgroundColor: colors.surface,
       paddingHorizontal: spacing.md,
-      justifyContent: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       marginBottom: spacing.md,
     },
     lentPillText: {
       ...typography.meta,
       color: colors.textSecondary,
+      flex: 1,
     },
     lentPillAmount: {
       ...typography.meta,
-      fontWeight: '600',
+      fontFamily: theme.fonts.semiBold,
     },
     filterSection: {
-      marginBottom: spacing.sm,
+      marginBottom: spacing.xs,
     },
-    searchInput: {
+    searchWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
       backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderHairline,
       borderRadius: radii.control,
       paddingHorizontal: 14,
-      paddingVertical: spacing.md,
       minHeight: layout.minTouchTarget,
+      marginBottom: spacing.md,
+    },
+    searchInput: {
+      flex: 1,
       ...typography.body,
       color: colors.textPrimary,
-      marginBottom: spacing.md,
+      paddingVertical: spacing.sm,
     },
     chipsScroll: {
       gap: spacing.sm,
@@ -833,8 +1088,8 @@ function createStyles(theme: AppTheme) {
     },
     dateInput: {
       backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderHairline,
       borderRadius: radii.control,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
@@ -847,13 +1102,14 @@ function createStyles(theme: AppTheme) {
       color: colors.danger,
       marginTop: spacing.xs,
     },
+    sectionHeaderWrap: {
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xs,
+      paddingHorizontal: 2,
+    },
     sectionHeader: {
-      ...typography.meta,
-      fontWeight: '600',
+      ...typography.sectionLabel,
       color: colors.textSecondary,
-      marginTop: spacing.sm,
-      marginBottom: spacing.xs,
-      paddingHorizontal: spacing.xs,
     },
     centerState: {
       flex: 1,
@@ -873,8 +1129,7 @@ function createStyles(theme: AppTheme) {
     },
     fab: {
       position: 'absolute',
-      right: spacing.xl,
-      bottom: spacing.xl,
+      right: spacing.lg,
       width: layout.fabSize,
       height: layout.fabSize,
       borderRadius: layout.fabSize / 2,
@@ -883,21 +1138,9 @@ function createStyles(theme: AppTheme) {
       justifyContent: 'center',
       elevation: 4,
       shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
+      shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.25,
-      shadowRadius: 4,
-    },
-    fabRaised: {
-      bottom: spacing.xl + 68,
-    },
-    fabPressed: {
-      opacity: 0.85,
-    },
-    fabText: {
-      color: colors.onAccent,
-      fontSize: 30,
-      lineHeight: 32,
-      fontWeight: '400',
+      shadowRadius: 8,
     },
   });
 }

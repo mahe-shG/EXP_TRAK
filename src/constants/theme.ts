@@ -8,6 +8,8 @@ export interface ThemeColors {
   bg: string;
   surface: string;
   surfaceElevated: string;
+  borderHairline: string;
+  /** Alias of `borderHairline` kept for existing screens. */
   border: string;
   textPrimary: string;
   textSecondary: string;
@@ -18,39 +20,54 @@ export interface ThemeColors {
   danger: string;
   info: string;
   onAccent: string;
+  tabBarBg: string;
+  tabActivePill: string;
 }
 
 export const lightColors: ThemeColors = {
-  bg: '#F7F8FA',
+  bg: '#F5F7FA',
   surface: '#FFFFFF',
-  surfaceElevated: '#F0F2F6',
-  border: '#E4E7EC',
-  textPrimary: '#101828',
-  textSecondary: '#667085',
-  accent: '#1E6B52',
-  income: '#15803D',
-  expense: '#B91C1C',
-  warning: '#B45309',
-  danger: '#DC2626',
-  info: '#1D4ED8',
+  surfaceElevated: '#EEF1F5',
+  borderHairline: 'rgba(15, 23, 42, 0.08)',
+  border: 'rgba(15, 23, 42, 0.08)',
+  textPrimary: '#0F172A',
+  textSecondary: '#64748B',
+  accent: '#059669',
+  income: '#059669',
+  expense: '#E11D48',
+  warning: '#D97706',
+  danger: '#E11D48',
+  info: '#0284C7',
   onAccent: '#FFFFFF',
+  tabBarBg: 'rgba(255, 255, 255, 0.92)',
+  tabActivePill: 'rgba(5, 150, 105, 0.14)',
 };
 
 export const darkColors: ThemeColors = {
-  bg: '#0F1115',
-  surface: '#171A21',
-  surfaceElevated: '#20242E',
-  border: '#2A2F3B',
-  textPrimary: '#F2F4F7',
-  textSecondary: '#98A2B3',
-  accent: '#34B38A',
-  income: '#4ADE80',
-  expense: '#F87171',
-  warning: '#FBBF24',
-  danger: '#EF4444',
-  info: '#60A5FA',
-  onAccent: '#0F1115',
+  bg: '#0A0B0E',
+  surface: '#12141A',
+  surfaceElevated: '#1A1D26',
+  borderHairline: 'rgba(255, 255, 255, 0.08)',
+  border: 'rgba(255, 255, 255, 0.08)',
+  textPrimary: '#F4F5F7',
+  textSecondary: '#94A3B8',
+  accent: '#10B981',
+  income: '#10B981',
+  expense: '#F43F5E',
+  warning: '#F59E0B',
+  danger: '#F43F5E',
+  info: '#38BDF8',
+  onAccent: '#042F2E',
+  tabBarBg: 'rgba(18, 20, 26, 0.90)',
+  tabActivePill: 'rgba(16, 185, 129, 0.16)',
 };
+
+export const fonts = {
+  regular: 'PlusJakartaSans_400Regular',
+  medium: 'PlusJakartaSans_500Medium',
+  semiBold: 'PlusJakartaSans_600SemiBold',
+  bold: 'PlusJakartaSans_700Bold',
+} as const;
 
 export const spacing = {
   xs: 4,
@@ -62,21 +79,40 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  card: 16,
-  control: 12,
+  card: 20,
+  control: 14,
   pill: 999,
 } as const;
 
 export const layout = {
   screenPadding: 16,
-  bottomListPadding: 96,
+  bottomListPadding: 112,
   minTouchTarget: 48,
   fabSize: 56,
+} as const;
+
+export const motion = {
+  durationFast: 120,
+  durationBase: 220,
+  durationSlow: 360,
+  pressScaleCard: 0.985,
+  pressScaleButton: 0.97,
+  springPress: {
+    damping: 18,
+    stiffness: 380,
+    mass: 0.7,
+  },
+  springSnappy: {
+    damping: 22,
+    stiffness: 320,
+    mass: 0.8,
+  },
 } as const;
 
 export type TypographyToken =
   | 'hero'
   | 'title'
+  | 'sectionLabel'
   | 'section'
   | 'body'
   | 'meta'
@@ -85,26 +121,67 @@ export type TypographyToken =
 
 export const typography: Record<TypographyToken, TextStyle> = {
   hero: {
-    fontSize: 32,
-    lineHeight: 38,
+    fontFamily: fonts.bold,
+    fontSize: 34,
+    lineHeight: 40,
+    letterSpacing: -0.9,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '700' },
-  section: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
-  body: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
-  meta: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
-  badge: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  numeric: { fontVariant: ['tabular-nums'] },
+  title: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    fontWeight: '700',
+  },
+  sectionLabel: {
+    fontFamily: fonts.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.6,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  section: {
+    fontFamily: fonts.semiBold,
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+    fontWeight: '600',
+  },
+  body: {
+    fontFamily: fonts.medium,
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '500',
+  },
+  meta: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '400',
+  },
+  badge: {
+    fontFamily: fonts.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  numeric: {
+    fontVariant: ['tabular-nums'],
+  },
 };
 
 /** Fully resolved theme handed to screens through `useTheme()`. */
 export interface AppTheme {
   isDark: boolean;
   colors: ThemeColors;
+  fonts: typeof fonts;
   spacing: typeof spacing;
   radii: typeof radii;
   layout: typeof layout;
+  motion: typeof motion;
   typography: typeof typography;
 }
 
@@ -112,9 +189,11 @@ export function getTheme(isDark: boolean): AppTheme {
   return {
     isDark,
     colors: isDark ? darkColors : lightColors,
+    fonts,
     spacing,
     radii,
     layout,
+    motion,
     typography,
   };
 }
