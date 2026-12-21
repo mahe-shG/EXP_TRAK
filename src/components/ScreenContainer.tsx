@@ -18,10 +18,12 @@ export interface ScreenContainerProps {
   scrollable?: boolean;
   /** Lift content above the keyboard. Use on form screens. */
   keyboardAware?: boolean;
-  /** Reserve bottom space so a FAB or tab bar never covers the last item. */
+  /** Reserve bottom space so a FAB or floating tab bar never covers the last item. */
   hasFabOrTabs?: boolean;
   /** Apply the 16dp horizontal screen padding. Defaults to `true`. */
   padded?: boolean;
+  /** Let the ambient Skia backdrop show through (use inside tab screens). */
+  transparent?: boolean;
   edges?: readonly Edge[];
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -35,6 +37,7 @@ export function ScreenContainer({
   keyboardAware = false,
   hasFabOrTabs = false,
   padded = true,
+  transparent = false,
   edges = DEFAULT_EDGES,
   style,
   contentContainerStyle,
@@ -74,7 +77,11 @@ export function ScreenContainer({
   return (
     <SafeAreaView
       edges={edges}
-      style={[styles.flex, { backgroundColor: theme.colors.bg }, style]}
+      style={[
+        styles.flex,
+        { backgroundColor: transparent ? 'transparent' : theme.colors.bg },
+        style,
+      ]}
     >
       {keyboardAware ? (
         <KeyboardAvoidingView

@@ -46,9 +46,9 @@ export function AmountText({
       tone === 'income'
         ? '+'
         : tone === 'expense' || tone === 'danger'
-          ? '-'
+          ? '−'
           : paise < 0
-            ? '-'
+            ? '−'
             : '+';
     displayValue = `${sign}${formatter(Math.abs(paise))}`;
   } else {

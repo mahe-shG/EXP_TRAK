@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppButton,
   Chip,
+  GlassSegmentedControl,
   ScreenContainer,
   Snackbar,
   useAppTheme,
@@ -74,10 +75,10 @@ import {
 } from '../../src/services/security';
 import { formatINR } from '../../src/utils/money';
 
-const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
-  { value: 'system', label: 'System' },
+const THEME_OPTIONS: readonly { key: ThemeMode; label: string }[] = [
+  { key: 'dark', label: 'Dark' },
+  { key: 'light', label: 'Light' },
+  { key: 'system', label: 'System' },
 ];
 
 const TIME_PRESETS: readonly { label: string; hour: number; minute: number }[] =
@@ -694,57 +695,31 @@ export default function SettingsScreen() {
     false: theme.colors.surfaceElevated,
     true: theme.colors.accent,
   };
-  const switchThumb = theme.isDark ? '#000000' : '#FFFFFF';
+  const switchThumb = theme.colors.onAccent;
 
   return (
-    <ScreenContainer padded={false} edges={['left', 'right']} keyboardAware>
+    <ScreenContainer
+      transparent
+      padded={false}
+      edges={['left', 'right']}
+      keyboardAware
+    >
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 32 },
+          { paddingBottom: Math.max(insets.bottom, 16) + 112 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {/* APPEARANCE */}
         <Text style={styles.sectionHeading}>APPEARANCE</Text>
-        <View style={styles.segmentedBar}>
-          {THEME_OPTIONS.map((opt) => {
-            const active = themeMode === opt.value;
-            return (
-              <Pressable
-                key={opt.value}
-                onPress={() => {
-                  lightHaptic();
-                  setThemeMode(opt.value);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={[
-                  styles.segmentBtn,
-                  active && { backgroundColor: theme.colors.accent },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.badge,
-                    {
-                      color: active
-                        ? theme.colors.onAccent
-                        : theme.colors.textSecondary,
-                      fontFamily: active
-                        ? theme.fonts.bold
-                        : theme.fonts.medium,
-                    },
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <GlassSegmentedControl
+          options={THEME_OPTIONS}
+          value={themeMode}
+          onChange={setThemeMode}
+        />
 
         {/* AI ASSISTANT */}
         <Text style={styles.sectionHeading}>AI ASSISTANT</Text>
@@ -753,7 +728,7 @@ export default function SettingsScreen() {
             <MonoIcon Icon={Sparkles} />
             <View style={styles.flex1}>
               <Text style={styles.rowTitle}>Provider Key</Text>
-              <Text style={styles.rowSubtitle}>Encrypted on device</Text>
+              <Text style={styles.rowSubtitle}>Encrypted</Text>
             </View>
             {hasSavedApiKey ? (
               <LinearGradient
@@ -884,7 +859,7 @@ export default function SettingsScreen() {
             <MonoIcon Icon={Repeat} />
             <View style={styles.flex1}>
               <Text style={styles.rowTitle}>Recurring Rules</Text>
-              <Text style={styles.rowSubtitle}>Monthly templates</Text>
+              <Text style={styles.rowSubtitle}>Monthly</Text>
             </View>
             <ChevronRight
               size={18}
@@ -1039,7 +1014,7 @@ export default function SettingsScreen() {
             <MonoIcon Icon={Database} />
             <View style={styles.flex1}>
               <Text style={styles.rowTitle}>Local Storage</Text>
-              <Text style={styles.rowSubtitle}>JSON backup · CSV export</Text>
+              <Text style={styles.rowSubtitle}>JSON · CSV</Text>
             </View>
           </View>
           <AppButton
@@ -1075,7 +1050,7 @@ export default function SettingsScreen() {
             <MonoIcon Icon={Shield} />
             <View style={styles.flex1}>
               <Text style={styles.rowTitle}>App Lock</Text>
-              <Text style={styles.rowSubtitle}>Biometric or PIN</Text>
+              <Text style={styles.rowSubtitle}>Biometric</Text>
             </View>
             <Switch
               value={appLockEnabled}
@@ -1096,7 +1071,7 @@ export default function SettingsScreen() {
         message={snackbarMessage ?? ''}
         onDismiss={() => setSnackbarMessage(null)}
         durationMs={SNACKBAR_DURATION_MS}
-        bottomOffset={16}
+        bottomOffset={Math.max(insets.bottom, 10) + 84}
       />
     </ScreenContainer>
   );
@@ -1203,7 +1178,7 @@ function createStyles(theme: AppTheme) {
     },
     aiReadyBadgeText: {
       ...typography.badge,
-      color: '#FFFFFF',
+      color: colors.onGradient,
       fontSize: 11,
     },
     input: {

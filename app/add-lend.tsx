@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -143,6 +144,7 @@ export default function AddLendScreen() {
         note: note.trim() || null,
       });
       safeRefreshReminders(db);
+      Keyboard.dismiss();
       router.back();
     } catch (err) {
       setError(
@@ -180,9 +182,11 @@ export default function AddLendScreen() {
             styles.toggleButton,
             {
               backgroundColor: isLent
-                ? theme.colors.income
+                ? theme.colors.primaryCta
                 : theme.colors.surface,
-              borderColor: isLent ? theme.colors.income : theme.colors.border,
+              borderColor: isLent
+                ? theme.colors.primaryCta
+                : theme.colors.border,
             },
           ]}
         >
@@ -190,7 +194,11 @@ export default function AddLendScreen() {
             style={[
               typography.body,
               styles.toggleTitle,
-              { color: isLent ? '#FFFFFF' : theme.colors.textPrimary },
+              {
+                color: isLent
+                  ? theme.colors.onAccent
+                  : theme.colors.textPrimary,
+              },
             ]}
           >
             Lent
@@ -198,7 +206,11 @@ export default function AddLendScreen() {
           <Text
             style={[
               typography.badge,
-              { color: isLent ? '#FFFFFF' : theme.colors.textSecondary },
+              {
+                color: isLent
+                  ? theme.colors.onAccent
+                  : theme.colors.textSecondary,
+              },
             ]}
           >
             I gave money
@@ -213,10 +225,10 @@ export default function AddLendScreen() {
             styles.toggleButton,
             {
               backgroundColor: !isLent
-                ? theme.colors.expense
+                ? theme.colors.surfaceElevated
                 : theme.colors.surface,
               borderColor: !isLent
-                ? theme.colors.expense
+                ? theme.colors.textPrimary
                 : theme.colors.border,
             },
           ]}
@@ -225,7 +237,11 @@ export default function AddLendScreen() {
             style={[
               typography.body,
               styles.toggleTitle,
-              { color: !isLent ? '#FFFFFF' : theme.colors.textPrimary },
+              {
+                color: !isLent
+                  ? theme.colors.textPrimary
+                  : theme.colors.textPrimary,
+              },
             ]}
           >
             Borrowed
@@ -233,7 +249,11 @@ export default function AddLendScreen() {
           <Text
             style={[
               typography.badge,
-              { color: !isLent ? '#FFFFFF' : theme.colors.textSecondary },
+              {
+                color: !isLent
+                  ? theme.colors.textSecondary
+                  : theme.colors.textSecondary,
+              },
             ]}
           >
             I took money
@@ -270,7 +290,6 @@ export default function AddLendScreen() {
           placeholder="0.00"
           placeholderTextColor={theme.colors.textSecondary}
           keyboardType="decimal-pad"
-          autoFocus={!initialPersonName}
           editable={!isSaving}
           style={[
             typography.title,
@@ -290,7 +309,7 @@ export default function AddLendScreen() {
           setPersonName(text);
           if (error) setError(null);
         }}
-        placeholder="e.g. Rahul"
+        placeholder="Name"
         placeholderTextColor={theme.colors.textSecondary}
         editable={!isSaving}
         style={inputStyle}
@@ -419,7 +438,7 @@ export default function AddLendScreen() {
       <TextInput
         value={note}
         onChangeText={setNote}
-        placeholder="e.g. Lunch split, Train ticket"
+        placeholder="Note"
         placeholderTextColor={theme.colors.textSecondary}
         editable={!isSaving}
         style={inputStyle}

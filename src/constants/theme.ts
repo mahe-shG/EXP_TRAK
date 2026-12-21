@@ -1,119 +1,193 @@
 import type { TextStyle } from 'react-native';
+import { Easing } from 'react-native-reanimated';
 
 /** User-selected theme preference. Default is `'dark'`. */
 export type ThemeMode = 'dark' | 'light' | 'system';
 
 export type GradientPair = readonly [string, string];
 export type GradientTriple = readonly [string, string, string];
+export type OrbTriple = readonly [string, string, string];
+export type OrbOpacityTriple = readonly [number, number, number];
 
 export interface ThemeGradients {
   heroCard: GradientTriple;
+  /** Brushed silver/white (dark) or obsidian metallic (light) AI signature. */
   aiSignature: GradientTriple;
   income: GradientPair;
   expense: GradientPair;
   warning: GradientPair;
   primaryCta: GradientPair;
+  /** Crisp glass specular catch-light edge overlay. */
+  specularSheen: GradientTriple;
 }
 
-/** Midnight Aurora (Dark) & Pearl (Light) surface and semantic tokens. */
+/** Pure Black & White Monochrome Glassmorphism tokens (zero color accents). */
 export interface ThemeColors {
   bg: string;
+  /** Frosted glass card surface tint. */
   surface: string;
+  /** Elevated glass tint (active pill, sheets, inputs). */
   surfaceElevated: string;
+  /** Opaque surface where native blur/opacity is unsuitable (Android Modal sheets). */
+  surfaceSolid: string;
+  /** 1px monochrome glass hairline border. */
   border: string;
+  /** Backward-compatible alias for `border`. */
   borderHairline: string;
+  /** Crisp top-left glass specular edge. */
+  borderSpecular: string;
+  /** Backward-compatible alias for hero card border. */
   heroBorder: string;
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
+  /** Pure white (dark) / pure black (light) primary accent. */
   accent: string;
+  /** High-contrast ink on `primaryCta` / `accent` fills. */
   onAccent: string;
+  /** Primary button surface fill. */
+  primaryCta: string;
   income: string;
   expense: string;
+  lent: string;
   warning: string;
   danger: string;
   info: string;
   tabBarBg: string;
   tabActivePill: string;
+  /** Drifting muted mineral orb colors behind frosted monochrome glass. */
+  orbs: OrbTriple;
+  orbOpacities: OrbOpacityTriple;
+  /** Fine geometric hairline arc/ring color inside AmbientBackdrop. */
+  backdropLineColor: string;
+  /** Translucent diagonal sheen ribbon tint inside AmbientBackdrop. */
+  backdropRibbonTint: string;
+  /** Static clamped native BlurView intensity (always 1..100). */
+  glassIntensity: number;
+  /** Backdrop scrim behind overlays and bottom sheets. */
+  scrim: string;
+  /** High-contrast ink on `gradients.aiSignature`. */
+  onGradient: string;
+  /** Pure monochrome grayscale chart ramp. */
   chartRamp: readonly string[];
 }
 
 export const darkColors: ThemeColors = {
-  bg: '#07070B',
-  surface: '#0F1017',
-  surfaceElevated: '#171824',
-  border: '#232536',
-  borderHairline: '#232536',
-  heroBorder: 'rgba(99, 102, 241, 0.28)',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
-  accent: '#6366F1',
-  onAccent: '#FFFFFF',
-  income: '#10B981',
-  expense: '#F43F5E',
-  warning: '#F59E0B',
-  danger: '#F43F5E',
-  info: '#06B6D4',
-  tabBarBg: '#0B0C13',
-  tabActivePill: 'rgba(99, 102, 241, 0.16)',
+  bg: '#000000',
+  surface: 'rgba(255, 255, 255, 0.06)',
+  surfaceElevated: 'rgba(255, 255, 255, 0.11)',
+  surfaceSolid: '#0E0E0E',
+  border: 'rgba(255, 255, 255, 0.12)',
+  borderHairline: 'rgba(255, 255, 255, 0.12)',
+  borderSpecular: 'rgba(255, 255, 255, 0.24)',
+  heroBorder: 'rgba(255, 255, 255, 0.24)',
+  textPrimary: '#FFFFFF',
+  textSecondary: 'rgba(255, 255, 255, 0.68)',
+  textMuted: 'rgba(255, 255, 255, 0.44)',
+  accent: '#FFFFFF',
+  onAccent: '#000000',
+  primaryCta: '#FFFFFF',
+  income: '#6CC49B',
+  expense: '#E08578',
+  lent: '#D9B06A',
+  warning: '#D9B06A',
+  danger: '#E08578',
+  info: '#D4D4D4',
+  tabBarBg: 'rgba(14, 14, 14, 0.78)',
+  tabActivePill: 'rgba(255, 255, 255, 0.14)',
+  orbs: ['#383838', '#222222', '#474747'],
+  orbOpacities: [0.58, 0.52, 0.48],
+  backdropLineColor: 'rgba(255, 255, 255, 0.085)',
+  backdropRibbonTint: 'rgba(255, 255, 255, 0.055)',
+  glassIntensity: 28,
+  scrim: 'rgba(0, 0, 0, 0.72)',
+  onGradient: '#000000',
   chartRamp: [
-    '#6366F1',
-    '#8B5CF6',
-    '#06B6D4',
-    '#10B981',
-    '#F59E0B',
-    '#F43F5E',
-    '#64748B',
+    '#FFFFFF',
+    '#6CC49B',
+    '#A3A3A3',
+    '#D9B06A',
+    '#E08578',
+    '#737373',
+    '#404040',
   ],
 };
 
 export const lightColors: ThemeColors = {
-  bg: '#F6F7FB',
-  surface: '#FFFFFF',
-  surfaceElevated: '#EEF0F6',
-  border: '#E2E5F0',
-  borderHairline: '#E2E5F0',
-  heroBorder: '#CBD5E1',
-  textPrimary: '#0F172A',
-  textSecondary: '#64748B',
-  textMuted: '#94A3B8',
-  accent: '#4F46E5',
+  bg: '#FAFAFA',
+  surface: 'rgba(255, 255, 255, 0.72)',
+  surfaceElevated: 'rgba(255, 255, 255, 0.92)',
+  surfaceSolid: '#FFFFFF',
+  border: 'rgba(0, 0, 0, 0.09)',
+  borderHairline: 'rgba(0, 0, 0, 0.09)',
+  borderSpecular: 'rgba(255, 255, 255, 1.0)',
+  heroBorder: 'rgba(0, 0, 0, 0.12)',
+  textPrimary: '#000000',
+  textSecondary: 'rgba(0, 0, 0, 0.64)',
+  textMuted: 'rgba(0, 0, 0, 0.44)',
+  accent: '#000000',
   onAccent: '#FFFFFF',
-  income: '#059669',
-  expense: '#E11D48',
-  warning: '#D97706',
-  danger: '#E11D48',
-  info: '#0891B2',
-  tabBarBg: '#FFFFFF',
-  tabActivePill: 'rgba(79, 70, 229, 0.10)',
+  primaryCta: '#000000',
+  income: '#1F7A5A',
+  expense: '#B54A40',
+  lent: '#9A6F21',
+  warning: '#9A6F21',
+  danger: '#B54A40',
+  info: '#404040',
+  tabBarBg: 'rgba(255, 255, 255, 0.82)',
+  tabActivePill: 'rgba(0, 0, 0, 0.08)',
+  orbs: ['#C8C8C8', '#DCDCDC', '#BEBEBE'],
+  orbOpacities: [0.7, 0.6, 0.56],
+  backdropLineColor: 'rgba(0, 0, 0, 0.065)',
+  backdropRibbonTint: 'rgba(255, 255, 255, 0.58)',
+  glassIntensity: 38,
+  scrim: 'rgba(0, 0, 0, 0.38)',
+  onGradient: '#FFFFFF',
   chartRamp: [
-    '#4F46E5',
-    '#7C3AED',
-    '#0891B2',
-    '#059669',
-    '#D97706',
-    '#E11D48',
-    '#64748B',
+    '#000000',
+    '#1F7A5A',
+    '#525252',
+    '#9A6F21',
+    '#B54A40',
+    '#8C8C8C',
+    '#C8C8C8',
   ],
 };
 
 export const darkGradients: ThemeGradients = {
-  heroCard: ['#14162B', '#0F1C2E', '#0B1220'],
-  aiSignature: ['#8B5CF6', '#6366F1', '#06B6D4'],
-  income: ['#10B981', '#06B6D4'],
-  expense: ['#F43F5E', '#FB923C'],
-  warning: ['#F59E0B', '#FB923C'],
-  primaryCta: ['#6366F1', '#8B5CF6'],
+  heroCard: [
+    'rgba(255, 255, 255, 0.10)',
+    'rgba(255, 255, 255, 0.05)',
+    'rgba(255, 255, 255, 0.02)',
+  ],
+  aiSignature: ['#FFFFFF', '#D4D4D4', '#A3A3A3'],
+  income: ['#6CC49B', '#4F9E7D'],
+  expense: ['#E08578', '#B8665C'],
+  warning: ['#D9B06A', '#B8904E'],
+  primaryCta: ['#FFFFFF', '#E5E5E5'],
+  specularSheen: [
+    'rgba(255, 255, 255, 0.18)',
+    'rgba(255, 255, 255, 0.04)',
+    'rgba(255, 255, 255, 0.00)',
+  ],
 };
 
 export const lightGradients: ThemeGradients = {
-  heroCard: ['#FFFFFF', '#F0F4FF', '#ECFEFF'],
-  aiSignature: ['#8B5CF6', '#6366F1', '#06B6D4'],
-  income: ['#10B981', '#06B6D4'],
-  expense: ['#F43F5E', '#FB923C'],
-  warning: ['#F59E0B', '#FB923C'],
-  primaryCta: ['#4F46E5', '#7C3AED'],
+  heroCard: [
+    'rgba(255, 255, 255, 0.94)',
+    'rgba(255, 255, 255, 0.78)',
+    'rgba(245, 245, 245, 0.72)',
+  ],
+  aiSignature: ['#171717', '#262626', '#404040'],
+  income: ['#1F7A5A', '#2F9470'],
+  expense: ['#B54A40', '#C96156'],
+  warning: ['#9A6F21', '#B88732'],
+  primaryCta: ['#000000', '#1A1A1A'],
+  specularSheen: [
+    'rgba(255, 255, 255, 0.9)',
+    'rgba(255, 255, 255, 0.2)',
+    'rgba(255, 255, 255, 0.0)',
+  ],
 };
 
 export const fonts = {
@@ -133,33 +207,41 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  card: 16,
-  control: 12,
+  card: 20,
+  control: 14,
   pill: 999,
 } as const;
 
 export const layout = {
   screenPadding: 16,
-  bottomListPadding: 108,
+  bottomListPadding: 124,
   minTouchTarget: 48,
   fabSize: 56,
 } as const;
 
 export const motion = {
+  pressDuration: 120,
+  microDuration: 180,
+  transitionDuration: 260,
   durationFast: 120,
-  durationBase: 220,
-  durationSlow: 300,
+  durationBase: 200,
+  durationSlow: 260,
   pressScaleCard: 0.985,
   pressScaleButton: 0.97,
+  easeOut: Easing.bezier(0.23, 1, 0.32, 1),
+  easeInOut: Easing.bezier(0.77, 0, 0.175, 1),
   springPress: {
-    damping: 20,
+    damping: 22,
     stiffness: 420,
     mass: 0.7,
   },
   springSnappy: {
-    damping: 24,
-    stiffness: 360,
-    mass: 0.8,
+    duration: 280,
+    dampingRatio: 0.85,
+  },
+  springSheet: {
+    duration: 300,
+    dampingRatio: 0.86,
   },
 } as const;
 
@@ -178,7 +260,7 @@ export const typography: Record<TypographyToken, TextStyle> = {
     fontFamily: fonts.bold,
     fontSize: 36,
     lineHeight: 42,
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
@@ -193,7 +275,7 @@ export const typography: Record<TypographyToken, TextStyle> = {
     fontFamily: fonts.semiBold,
     fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 1.1,
+    letterSpacing: 1.0,
     fontWeight: '600',
     textTransform: 'uppercase',
   },

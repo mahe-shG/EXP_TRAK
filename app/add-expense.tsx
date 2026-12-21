@@ -1,10 +1,13 @@
 import { format, isValid, parse, subDays } from 'date-fns';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { ChevronLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,8 +18,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppButton } from '../src/components';
+import { AppButton, Chip, useAppTheme } from '../src/components';
 import { CATEGORIES_BY_TYPE } from '../src/constants/categories';
+import type { AppTheme } from '../src/constants/theme';
 import {
   addExpense,
   deleteExpense,
@@ -60,6 +64,8 @@ function paiseToInputString(paise: number): string {
 
 export default function AddExpenseScreen() {
   const db = useSQLiteContext();
+  const { theme, isDark } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const params = useLocalSearchParams<{ id?: string | string[] }>();
 
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -85,6 +91,7 @@ export default function AddExpenseScreen() {
   const todayIso = useMemo(getTodayIso, []);
   const yesterdayIso = useMemo(getYesterdayIso, []);
   const isEditing = isValidEditId && !isRepeatMode;
+  const keyboardAppearance = isDark ? 'dark' : 'light';
 
   useEffect(() => {
     if (!hasIdParam) {
@@ -204,6 +211,7 @@ export default function AddExpenseScreen() {
       } else {
         await addExpense(db, input);
       }
+      Keyboard.dismiss();
       router.back();
     } catch (err) {
       setFormError(
@@ -247,6 +255,7 @@ export default function AddExpenseScreen() {
                 if (loadedEntry) {
                   setLastDeletedExpense(loadedEntry);
                 }
+                Keyboard.dismiss();
                 router.back();
               } catch (err) {
                 setFormError(
@@ -267,7 +276,7 @@ export default function AddExpenseScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color="#111827" />
+          <ActivityIndicator size="large" color={theme.colors.accent} />
         </View>
       </SafeAreaView>
     );
@@ -278,13 +287,11 @@ export default function AddExpenseScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.centerState}>
           <Text style={styles.loadErrorText}>{loadError}</Text>
-          <Pressable
+          <AppButton
+            label="Go Back"
             onPress={() => router.back()}
-            style={styles.saveButton}
-            accessibilityRole="button"
-          >
-            <Text style={styles.saveButtonText}>Go Back</Text>
-          </Pressable>
+            style={styles.goBackButton}
+          />
         </View>
       </SafeAreaView>
     );
@@ -298,11 +305,22 @@ export default function AddExpenseScreen() {
       >
         <View style={styles.header}>
           <Pressable
-            onPress={() => router.back()}
-            style={styles.backButton}
+            onPress={() => {
+              Keyboard.dismiss();
+              router.back();
+            }}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
+            <ChevronLeft
+              size={22}
+              color={theme.colors.textPrimary}
+              strokeWidth={2}
+            />
             <Text style={styles.backButtonText}>Back</Text>
           </Pressable>
           <Text style={styles.headerTitle}>
@@ -318,16 +336,27 @@ export default function AddExpenseScreen() {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
           <View style={styles.toggleRow}>
             <Pressable
               onPress={() => handleTypeChange('expense')}
-              style={[
+              style={({ pressed }) => [
                 styles.toggleButton,
-                type === 'expense' && styles.toggleExpenseActive,
+                type === 'expense' && styles.toggleButtonActive,
+                pressed && styles.pressed,
               ]}
               accessibilityRole="button"
+              accessibilityState={{ selected: type === 'expense' }}
             >
+              {type === 'expense' ? (
+                <LinearGradient
+                  colors={theme.gradients.expense}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
               <Text
                 style={[
                   styles.toggleText,
@@ -337,14 +366,25 @@ export default function AddExpenseScreen() {
                 Expense
               </Text>
             </Pressable>
+
             <Pressable
               onPress={() => handleTypeChange('income')}
-              style={[
+              style={({ pressed }) => [
                 styles.toggleButton,
-                type === 'income' && styles.toggleIncomeActive,
+                type === 'income' && styles.toggleButtonActive,
+                pressed && styles.pressed,
               ]}
               accessibilityRole="button"
+              accessibilityState={{ selected: type === 'income' }}
             >
+              {type === 'income' ? (
+                <LinearGradient
+                  colors={theme.gradients.income}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
               <Text
                 style={[
                   styles.toggleText,
@@ -356,7 +396,7 @@ export default function AddExpenseScreen() {
             </Pressable>
           </View>
 
-          <Text style={styles.label}>Amount (₹)</Text>
+          <Text style={styles.label}>AMOUNT (₹)</Text>
           <View style={styles.amountInputWrap}>
             <Text style={styles.currencyPrefix}>₹</Text>
             <TextInput
@@ -366,42 +406,33 @@ export default function AddExpenseScreen() {
                 if (formError) setFormError(null);
               }}
               placeholder="0.00"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor={theme.colors.textMuted}
+              selectionColor={theme.colors.accent}
+              cursorColor={theme.colors.accent}
+              keyboardAppearance={keyboardAppearance}
               keyboardType="decimal-pad"
               style={styles.amountInput}
               editable={!isSubmitting}
-              autoFocus={!hasIdParam}
             />
           </View>
 
-          <Text style={styles.label}>Category</Text>
+          <Text style={styles.label}>CATEGORY</Text>
           <View style={styles.chipGrid}>
-            {categories.map((cat) => {
-              const selected = cat === category;
-              return (
-                <Pressable
-                  key={cat}
-                  onPress={() => {
-                    setCategory(cat);
-                    if (formError) setFormError(null);
-                  }}
-                  style={[styles.chip, selected && styles.chipSelected]}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected && styles.chipTextSelected,
-                    ]}
-                  >
-                    {cat}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {categories.map((cat) => (
+              <Chip
+                key={cat}
+                label={cat}
+                active={cat === category}
+                disabled={isSubmitting}
+                onPress={() => {
+                  setCategory(cat);
+                  if (formError) setFormError(null);
+                }}
+              />
+            ))}
           </View>
 
-          <Text style={styles.label}>Payment Mode</Text>
+          <Text style={styles.label}>PAYMENT MODE</Text>
           <View style={styles.modeRow}>
             {PAYMENT_MODES.map((mode) => {
               const selected = paymentMode === mode.value;
@@ -409,13 +440,19 @@ export default function AddExpenseScreen() {
                 <Pressable
                   key={mode.value}
                   onPress={() => setPaymentMode(mode.value)}
-                  style={[styles.modeButton, selected && styles.chipSelected]}
+                  disabled={isSubmitting}
+                  style={({ pressed }) => [
+                    styles.modeButton,
+                    selected && styles.modeButtonSelected,
+                    pressed && styles.pressed,
+                  ]}
                   accessibilityRole="button"
+                  accessibilityState={{ selected }}
                 >
                   <Text
                     style={[
-                      styles.chipText,
-                      selected && styles.chipTextSelected,
+                      styles.modeText,
+                      selected && styles.modeTextSelected,
                     ]}
                   >
                     {mode.label}
@@ -425,23 +462,26 @@ export default function AddExpenseScreen() {
             })}
           </View>
 
-          <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
+          <Text style={styles.label}>DATE (YYYY-MM-DD)</Text>
           <View style={styles.dateRow}>
             <Pressable
               onPress={() => {
                 setDateText(todayIso);
                 if (formError) setFormError(null);
               }}
-              style={[
+              disabled={isSubmitting}
+              style={({ pressed }) => [
                 styles.quickDateButton,
-                dateText === todayIso && styles.chipSelected,
+                dateText === todayIso && styles.modeButtonSelected,
+                pressed && styles.pressed,
               ]}
               accessibilityRole="button"
+              accessibilityState={{ selected: dateText === todayIso }}
             >
               <Text
                 style={[
-                  styles.chipText,
-                  dateText === todayIso && styles.chipTextSelected,
+                  styles.modeText,
+                  dateText === todayIso && styles.modeTextSelected,
                 ]}
               >
                 Today
@@ -452,16 +492,19 @@ export default function AddExpenseScreen() {
                 setDateText(yesterdayIso);
                 if (formError) setFormError(null);
               }}
-              style={[
+              disabled={isSubmitting}
+              style={({ pressed }) => [
                 styles.quickDateButton,
-                dateText === yesterdayIso && styles.chipSelected,
+                dateText === yesterdayIso && styles.modeButtonSelected,
+                pressed && styles.pressed,
               ]}
               accessibilityRole="button"
+              accessibilityState={{ selected: dateText === yesterdayIso }}
             >
               <Text
                 style={[
-                  styles.chipText,
-                  dateText === yesterdayIso && styles.chipTextSelected,
+                  styles.modeText,
+                  dateText === yesterdayIso && styles.modeTextSelected,
                 ]}
               >
                 Yesterday
@@ -475,19 +518,25 @@ export default function AddExpenseScreen() {
               if (formError) setFormError(null);
             }}
             placeholder="YYYY-MM-DD"
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={theme.colors.textMuted}
+            selectionColor={theme.colors.accent}
+            cursorColor={theme.colors.accent}
+            keyboardAppearance={keyboardAppearance}
             autoCapitalize="none"
             autoCorrect={false}
             style={styles.textInput}
             editable={!isSubmitting}
           />
 
-          <Text style={styles.label}>Note (optional)</Text>
+          <Text style={styles.label}>NOTE (OPTIONAL)</Text>
           <TextInput
             value={note}
             onChangeText={setNote}
-            placeholder="e.g. Lunch with friends"
-            placeholderTextColor="#9CA3AF"
+            placeholder="Note"
+            placeholderTextColor={theme.colors.textMuted}
+            selectionColor={theme.colors.accent}
+            cursorColor={theme.colors.accent}
+            keyboardAppearance={keyboardAppearance}
             style={styles.textInput}
             editable={!isSubmitting}
           />
@@ -498,23 +547,19 @@ export default function AddExpenseScreen() {
             </View>
           ) : null}
 
-          <Pressable
-            onPress={handleSave}
-            disabled={isSubmitting}
-            style={({ pressed }) => [
-              styles.saveButton,
-              (pressed || isSubmitting) && styles.buttonDisabled,
-            ]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.saveButtonText}>
-              {isSubmitting
+          <AppButton
+            label={
+              isSubmitting
                 ? 'Saving...'
                 : isEditing
                   ? 'Update Transaction'
-                  : 'Save Transaction'}
-            </Text>
-          </Pressable>
+                  : 'Save Transaction'
+            }
+            onPress={handleSave}
+            loading={isSubmitting}
+            disabled={isSubmitting}
+            style={styles.saveButton}
+          />
 
           {isEditing ? (
             <AppButton
@@ -528,17 +573,13 @@ export default function AddExpenseScreen() {
           ) : null}
 
           {isEditing ? (
-            <Pressable
+            <AppButton
+              label="Delete Transaction"
+              variant="destructive"
               onPress={confirmDelete}
               disabled={isSubmitting}
-              style={({ pressed }) => [
-                styles.deleteButton,
-                (pressed || isSubmitting) && styles.buttonDisabled,
-              ]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.deleteButtonText}>Delete Transaction</Text>
-            </Pressable>
+              style={styles.deleteButton}
+            />
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -546,235 +587,210 @@ export default function AddExpenseScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F5F6F8',
-  },
-  flex: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E7EB',
-    backgroundColor: '#FFFFFF',
-  },
-  backButton: {
-    minWidth: 64,
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  backButtonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  headerSpacer: {
-    minWidth: 64,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
-  },
-  toggleButton: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toggleExpenseActive: {
-    backgroundColor: '#DC2626',
-    borderColor: '#DC2626',
-  },
-  toggleIncomeActive: {
-    backgroundColor: '#16A34A',
-    borderColor: '#16A34A',
-  },
-  toggleText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#374151',
-  },
-  toggleTextActive: {
-    color: '#FFFFFF',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
-    marginTop: 14,
-    marginBottom: 8,
-  },
-  amountInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 56,
-  },
-  currencyPrefix: {
-    fontSize: 22,
-    fontWeight: '600',
-    color: '#6B7280',
-    marginRight: 8,
-  },
-  amountInput: {
-    flex: 1,
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#111827',
-    fontVariant: ['tabular-nums'],
-    paddingVertical: 10,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipSelected: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
-  },
-  chipText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  chipTextSelected: {
-    color: '#FFFFFF',
-  },
-  modeRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  modeButton: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dateRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 8,
-  },
-  quickDateButton: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  textInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 48,
-    fontSize: 15,
-    color: '#111827',
-  },
-  errorBox: {
-    marginTop: 16,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
-  },
-  errorText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#991B1B',
-  },
-  saveButton: {
-    marginTop: 20,
-    minHeight: 50,
-    borderRadius: 12,
-    backgroundColor: '#111827',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  saveButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  repeatButton: {
-    marginTop: 12,
-  },
-  deleteButton: {
-    marginTop: 12,
-    minHeight: 50,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DC2626',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  deleteButtonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#DC2626',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  centerState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  loadErrorText: {
-    fontSize: 15,
-    color: '#DC2626',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-});
+function createStyles(theme: AppTheme) {
+  const { colors, spacing, radii, typography, layout } = theme;
+
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    transparentSafeArea: {
+      flex: 1,
+      backgroundColor: 'transparent',
+    },
+    flex: {
+      flex: 1,
+    },
+    pressed: {
+      opacity: 0.72,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.bg,
+    },
+    backButton: {
+      minWidth: 72,
+      minHeight: layout.minTouchTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.xs,
+      gap: 2,
+    },
+    backButtonText: {
+      ...typography.body,
+      fontFamily: theme.fonts.semiBold,
+      color: colors.textPrimary,
+    },
+    headerTitle: {
+      ...typography.section,
+      fontFamily: theme.fonts.bold,
+      color: colors.textPrimary,
+    },
+    headerSpacer: {
+      minWidth: 72,
+    },
+    scrollContent: {
+      padding: layout.screenPadding,
+      paddingBottom: 40,
+    },
+    toggleRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    toggleButton: {
+      flex: 1,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      overflow: 'hidden',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    toggleButtonActive: {
+      borderColor: colors.borderSpecular,
+    },
+    toggleText: {
+      ...typography.body,
+      fontFamily: theme.fonts.semiBold,
+      color: colors.textSecondary,
+    },
+    toggleTextActive: {
+      color: colors.onGradient,
+    },
+    label: {
+      ...typography.sectionLabel,
+      color: colors.textSecondary,
+      marginTop: spacing.lg,
+      marginBottom: spacing.sm,
+    },
+    amountInputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.control,
+      paddingHorizontal: spacing.md,
+      minHeight: 60,
+    },
+    currencyPrefix: {
+      ...typography.title,
+      color: colors.textSecondary,
+      marginRight: spacing.sm,
+    },
+    amountInput: {
+      flex: 1,
+      ...typography.title,
+      ...typography.numeric,
+      fontSize: 26,
+      lineHeight: 32,
+      color: colors.textPrimary,
+      paddingVertical: spacing.sm,
+    },
+    chipGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+    },
+    modeRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    modeButton: {
+      flex: 1,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    modeButtonSelected: {
+      backgroundColor: colors.primaryCta,
+      borderColor: colors.primaryCta,
+    },
+    modeText: {
+      ...typography.body,
+      fontFamily: theme.fonts.medium,
+      color: colors.textSecondary,
+    },
+    modeTextSelected: {
+      fontFamily: theme.fonts.semiBold,
+      color: colors.onAccent,
+    },
+    dateRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    quickDateButton: {
+      flex: 1,
+      minHeight: layout.minTouchTarget,
+      borderRadius: radii.control,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textInput: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.control,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      minHeight: layout.minTouchTarget,
+      ...typography.body,
+      color: colors.textPrimary,
+    },
+    errorBox: {
+      marginTop: spacing.lg,
+      padding: spacing.md,
+      borderRadius: radii.control,
+      backgroundColor: colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: colors.textPrimary,
+    },
+    errorText: {
+      ...typography.meta,
+      fontFamily: theme.fonts.medium,
+      color: colors.danger,
+    },
+    saveButton: {
+      marginTop: spacing.xl,
+    },
+    repeatButton: {
+      marginTop: spacing.md,
+    },
+    deleteButton: {
+      marginTop: spacing.md,
+    },
+    centerState: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.xxl,
+    },
+    loadErrorText: {
+      ...typography.body,
+      color: colors.danger,
+      textAlign: 'center',
+      marginBottom: spacing.lg,
+    },
+    goBackButton: {
+      minWidth: 140,
+    },
+  });
+}

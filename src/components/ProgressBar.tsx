@@ -2,7 +2,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -37,13 +36,15 @@ export function ProgressBar({
 
   useEffect(() => {
     if (reducedMotion) {
-      progressWidth.value = clampedPercent;
+      progressWidth.set(clampedPercent);
       return;
     }
-    progressWidth.value = withTiming(clampedPercent, {
-      duration: motion.durationSlow,
-      easing: Easing.out(Easing.cubic),
-    });
+    progressWidth.set(
+      withTiming(clampedPercent, {
+        duration: motion.transitionDuration,
+        easing: motion.easeOut,
+      })
+    );
   }, [clampedPercent, progressWidth, reducedMotion]);
 
   const gradientColors =
@@ -60,7 +61,7 @@ export function ProgressBar({
               : theme.gradients.income;
 
   const fillStyle = useAnimatedStyle(() => ({
-    width: `${progressWidth.value}%`,
+    width: `${progressWidth.get()}%`,
   }));
 
   return (

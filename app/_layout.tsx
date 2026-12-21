@@ -18,7 +18,8 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
-import { AppButton } from '../src/components';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AppButton, ErrorBoundary } from '../src/components';
 import { ThemeProvider, useTheme } from '../src/components/ThemeProvider';
 import { layout, spacing } from '../src/constants/theme';
 import { DB_NAME, migrate } from '../src/db/client';
@@ -355,16 +356,37 @@ function RootNavigator() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
+          name="add-expense"
+          options={{
+            headerShown: false,
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: theme.colors.bg },
+          }}
+        />
+        <Stack.Screen
           name="add-lend"
-          options={{ headerShown: true, title: 'Add Lend / Borrow' }}
+          options={{
+            headerShown: true,
+            title: 'Add Lend / Borrow',
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: theme.colors.bg },
+          }}
         />
         <Stack.Screen
           name="person/[id]"
-          options={{ headerShown: true, title: 'Ledger' }}
+          options={{
+            headerShown: true,
+            title: 'Ledger',
+            animation: 'slide_from_right',
+          }}
         />
         <Stack.Screen
           name="recurring"
-          options={{ headerShown: true, title: 'Recurring Rules' }}
+          options={{
+            headerShown: true,
+            title: 'Recurring Rules',
+            animation: 'slide_from_right',
+          }}
         />
       </Stack>
     </>
@@ -392,13 +414,17 @@ export default function RootLayout() {
   }
 
   return (
-    <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
-      <ThemeProvider>
-        <AppLockGate>
-          <RootNavigator />
-        </AppLockGate>
-      </ThemeProvider>
-    </SQLiteProvider>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={styles.gateRoot}>
+        <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
+          <ThemeProvider>
+            <AppLockGate>
+              <RootNavigator />
+            </AppLockGate>
+          </ThemeProvider>
+        </SQLiteProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }
 

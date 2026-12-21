@@ -1,25 +1,15 @@
 import type { ReactNode } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { layout, motion, radii, spacing } from '../constants/theme';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { layout, radii, spacing } from '../constants/theme';
+import { AnimatedPressable } from './AnimatedPressable';
+import { GlassCard } from './GlassCard';
 import { useTheme } from './ThemeProvider';
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export interface CardProps {
   children: ReactNode;
   onPress?: () => void;
+  /** Enable live BlurView on Android/iOS (keep `false` inside dense scrolling lists). */
+  blur?: boolean;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -27,57 +17,41 @@ export interface CardProps {
 export function Card({
   children,
   onPress,
+  blur = false,
   accessibilityLabel,
   style,
 }: CardProps) {
   const { theme } = useTheme();
-  const reducedMotion = useReducedMotion();
-  const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  const surfaceStyle = [
-    styles.card,
-    {
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.border,
-      borderRadius: radii.card,
-      padding: spacing.lg,
-    },
-    style,
-  ];
+  const inner = (
+    <GlassCard
+      blur={blur}
+      radius={radii.card}
+      padding={spacing.lg}
+      style={[styles.card, { borderColor: theme.colors.border }, style]}
+    >
+      {children}
+    </GlassCard>
+  );
 
   if (!onPress) {
-    return <View style={surfaceStyle}>{children}</View>;
+    return inner;
   }
 
   return (
     <AnimatedPressable
       onPress={onPress}
-      onPressIn={() => {
-        if (!reducedMotion) {
-          scale.value = withSpring(motion.pressScaleCard, motion.springPress);
-        }
-      }}
-      onPressOut={() => {
-        if (!reducedMotion) {
-          scale.value = withSpring(1, motion.springPress);
-        }
-      }}
-      accessibilityRole="button"
+      pressScale={theme.motion.pressScaleCard}
+      haptic="none"
       accessibilityLabel={accessibilityLabel}
-      style={[surfaceStyle, animatedStyle]}
     >
-      {children}
+      <View>{inner}</View>
     </AnimatedPressable>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
     minHeight: layout.minTouchTarget,
   },
 });

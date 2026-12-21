@@ -267,12 +267,6 @@ export default function RecurringScreen() {
       edges={['bottom', 'left', 'right']}
       contentContainerStyle={styles.scrollContent}
     >
-      <Text style={styles.intro}>
-        Recurring rules create one expense or income entry each month on the
-        chosen day (1–28). Entries are generated when the app opens on or after
-        that day.
-      </Text>
-
       {rules.length > 0 ? (
         <AppButton label="+ Add rule" onPress={openAddSheet} />
       ) : null}
@@ -407,7 +401,7 @@ export default function RecurringScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable
-            style={styles.modalBackdrop}
+            style={[styles.modalBackdrop, { backgroundColor: theme.colors.scrim }]}
             onPress={closeSheet}
             accessibilityLabel="Close recurring rule sheet"
           />
@@ -415,8 +409,8 @@ export default function RecurringScreen() {
             style={[
               styles.sheet,
               {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surfaceSolid,
+                borderColor: theme.colors.borderSpecular,
                 paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
               },
             ]}
@@ -424,7 +418,7 @@ export default function RecurringScreen() {
             <View
               style={[
                 styles.sheetHandle,
-                { backgroundColor: theme.colors.border },
+                { backgroundColor: theme.colors.borderSpecular },
               ]}
             />
             <ScrollView
@@ -582,7 +576,7 @@ export default function RecurringScreen() {
               <TextInput
                 value={note}
                 onChangeText={setNote}
-                placeholder="e.g. Monthly rent"
+                placeholder="Note"
                 placeholderTextColor={theme.colors.textSecondary}
                 editable={!isSaving}
                 accessibilityLabel="Recurring rule note"
@@ -742,7 +736,6 @@ function createStyles(theme: AppTheme) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
     },
     sheet: {
       borderTopLeftRadius: radii.card,

@@ -714,7 +714,7 @@ export default function PersonLedgerScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable
-            style={styles.modalBackdrop}
+            style={[styles.modalBackdrop, { backgroundColor: theme.colors.scrim }]}
             onPress={closeRepaySheet}
             accessibilityLabel="Close repayment sheet"
           />
@@ -722,15 +722,15 @@ export default function PersonLedgerScreen() {
             style={[
               styles.sheet,
               {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surfaceSolid,
+                borderColor: theme.colors.borderSpecular,
               },
             ]}
           >
             <View
               style={[
                 styles.sheetHandle,
-                { backgroundColor: theme.colors.border },
+                { backgroundColor: theme.colors.borderSpecular },
               ]}
             />
             <Text
@@ -1007,7 +1007,6 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
   },
   sheet: {
     borderTopLeftRadius: 20,

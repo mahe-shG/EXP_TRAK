@@ -15,16 +15,16 @@ import {
 } from 'react-native';
 import Animated, {
   FadeInDown,
-  useAnimatedStyle,
   useReducedMotion,
-  useSharedValue,
-  withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AmountText,
+  AnimatedPressable,
   AppButton,
   EmptyState,
+  GlassCard,
+  GlassSegmentedControl,
   ProgressBar,
   ScreenContainer,
   useAppTheme,
@@ -37,8 +37,6 @@ import {
   type PersonLendSummary,
 } from '../../src/db/lends';
 import { formatDisplayDate } from '../../src/utils/dates';
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 type LentFilter = 'lent' | 'borrowed' | 'settled';
 
@@ -266,7 +264,6 @@ export default function LentScreen() {
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const fabScale = useSharedValue(1);
 
   const [totals, setTotals] = useState<PendingTotals>(INITIAL_TOTALS);
   const [people, setPeople] = useState<PersonLendSummary[]>([]);
@@ -274,10 +271,6 @@ export default function LentScreen() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-
-  const fabAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: fabScale.value }],
-  }));
 
   useFocusEffect(
     useCallback(() => {
@@ -359,19 +352,16 @@ export default function LentScreen() {
   const listHeader = useMemo(
     () => (
       <View style={styles.headerBlock}>
-        {/* 2-column metric strip with subtle emerald vs rose top accent sheen */}
+        {/* 2-column glass metric strip with subtle emerald vs rose top accent sheen */}
         <Animated.View
           entering={reducedMotion ? undefined : FadeInDown.duration(220)}
           style={styles.metricStrip}
         >
-          <View
-            style={[
-              styles.metricCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
+          <GlassCard
+            blur
+            radius={radii.card}
+            padding={spacing.md}
+            style={styles.metricCard}
           >
             <LinearGradient
               colors={theme.gradients.income}
@@ -393,16 +383,13 @@ export default function LentScreen() {
               fit
               style={[theme.typography.title, { fontFamily: theme.fonts.bold }]}
             />
-          </View>
+          </GlassCard>
 
-          <View
-            style={[
-              styles.metricCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
+          <GlassCard
+            blur
+            radius={radii.card}
+            padding={spacing.md}
+            style={styles.metricCard}
           >
             <LinearGradient
               colors={theme.gradients.expense}
@@ -424,51 +411,15 @@ export default function LentScreen() {
               fit
               style={[theme.typography.title, { fontFamily: theme.fonts.bold }]}
             />
-          </View>
+          </GlassCard>
         </Animated.View>
 
-        {/* Monochrome segmented pill filter */}
-        <View
-          style={[
-            styles.segmentedBar,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          {FILTERS.map((opt) => {
-            const active = filter === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                onPress={() => handleFilterChange(opt.key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={[
-                  styles.segmentBtn,
-                  active && { backgroundColor: theme.colors.accent },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.badge,
-                    {
-                      color: active
-                        ? theme.colors.onAccent
-                        : theme.colors.textSecondary,
-                      fontFamily: active
-                        ? theme.fonts.bold
-                        : theme.fonts.medium,
-                    },
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* Sliding spring segmented pill filter */}
+        <GlassSegmentedControl
+          options={FILTERS}
+          value={filter}
+          onChange={handleFilterChange}
+        />
       </View>
     ),
     [
@@ -511,7 +462,7 @@ export default function LentScreen() {
     if (people.length === 0) {
       return (
         <EmptyState
-          title="No lends yet"
+          title="No pending loans"
           actionLabel="Add Lend"
           onAction={handleAddPress}
         />
@@ -519,16 +470,16 @@ export default function LentScreen() {
     }
 
     const emptyTitles: Record<LentFilter, string> = {
-      lent: 'Nothing owed to you',
-      borrowed: 'You owe nothing',
-      settled: 'No settled records',
+      lent: 'No pending loans',
+      borrowed: 'Nothing borrowed',
+      settled: 'None settled',
     };
 
     return <EmptyState title={emptyTitles[filter]} />;
   }, [hasLoaded, error, people.length, filter, theme, handleAddPress]);
 
   return (
-    <ScreenContainer edges={['left', 'right']}>
+    <ScreenContainer transparent edges={['left', 'right']}>
       <FlatList
         data={filteredPeople}
         keyExtractor={keyExtractor}
@@ -537,26 +488,24 @@ export default function LentScreen() {
         ListEmptyComponent={renderEmpty}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+          { paddingBottom: Math.max(insets.bottom, 16) + 150 },
         ]}
         showsVerticalScrollIndicator={false}
       />
 
       <AnimatedPressable
         onPress={handleAddPress}
-        onPressIn={() => {
-          if (!reducedMotion) {
-            fabScale.value = withSpring(0.94, theme.motion.springPress);
-          }
-        }}
-        onPressOut={() => {
-          if (!reducedMotion) {
-            fabScale.value = withSpring(1, theme.motion.springPress);
-          }
-        }}
-        accessibilityRole="button"
+        haptic="light"
+        pressScale={0.94}
         accessibilityLabel="Add lend or borrow"
-        style={[styles.fab, fabAnimatedStyle]}
+        style={[
+          styles.fabAnchor,
+          { bottom: Math.max(insets.bottom, 10) + 88 },
+        ]}
+        contentStyle={[
+          styles.fab,
+          { borderColor: theme.colors.borderSpecular },
+        ]}
       >
         <LinearGradient
           colors={theme.gradients.primaryCta}
@@ -564,11 +513,11 @@ export default function LentScreen() {
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />
+        <Plus size={18} color={theme.colors.onAccent} strokeWidth={2.4} />
         <Text
           style={[
             theme.typography.body,
-            { color: '#FFFFFF', fontFamily: theme.fonts.bold },
+            { color: theme.colors.onAccent, fontFamily: theme.fonts.bold },
           ]}
         >
           Add
@@ -594,18 +543,12 @@ const styles = StyleSheet.create({
   },
   metricCard: {
     flex: 1,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    padding: spacing.md,
-    paddingTop: spacing.md + 2,
-    gap: 4,
-    overflow: 'hidden',
   },
   metricTopBar: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    top: -12,
+    left: -12,
+    right: -12,
     height: 3,
   },
   segmentedBar: {
@@ -689,20 +632,22 @@ const styles = StyleSheet.create({
   retryBtn: {
     minWidth: 120,
   },
-  fab: {
+  fabAnchor: {
     position: 'absolute',
     right: layout.screenPadding,
-    bottom: 16,
+  },
+  fab: {
     height: 50,
     paddingHorizontal: 20,
     borderRadius: radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    shadowColor: '#6366F1',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.22,
     shadowRadius: 10,
     elevation: 6,
   },

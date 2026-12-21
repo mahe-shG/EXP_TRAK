@@ -1,25 +1,15 @@
-import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ActivityIndicator,
-  Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { layout, motion, radii } from '../constants/theme';
+import { layout, radii } from '../constants/theme';
+import { AnimatedPressable } from './AnimatedPressable';
 import { useAppTheme } from './ThemeProvider';
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type AppButtonVariant =
   | 'primary'
@@ -48,13 +38,7 @@ export function AppButton({
   accessibilityLabel,
 }: AppButtonProps) {
   const { theme } = useAppTheme();
-  const reducedMotion = useReducedMotion();
-  const scale = useSharedValue(1);
   const isDisabled = disabled || loading;
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
 
   const isGradient = variant === 'primary' || variant === 'ai';
   const gradientColors =
@@ -64,7 +48,9 @@ export function AppButton({
 
   const backgroundColor =
     variant === 'destructive'
-      ? theme.colors.danger
+      ? theme.isDark
+        ? '#1A1A1A'
+        : '#171717'
       : variant === 'secondary'
         ? theme.colors.surfaceElevated
         : 'transparent';
@@ -73,24 +59,21 @@ export function AppButton({
     variant === 'secondary'
       ? theme.colors.border
       : variant === 'destructive'
-        ? theme.colors.danger
+        ? theme.isDark
+          ? 'rgba(255, 255, 255, 0.36)'
+          : '#000000'
         : 'transparent';
 
   const textColor =
-    variant === 'primary' || variant === 'ai' || variant === 'destructive'
-      ? '#FFFFFF'
-      : variant === 'ghost'
-        ? theme.colors.accent
-        : theme.colors.textPrimary;
-
-  const handlePress = () => {
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
-        // Ignore on devices without haptics.
-      });
-    }
-    onPress();
-  };
+    variant === 'primary'
+      ? theme.colors.onAccent
+      : variant === 'ai'
+        ? theme.colors.onGradient
+        : variant === 'destructive'
+          ? '#FFFFFF'
+          : variant === 'ghost'
+            ? theme.colors.accent
+            : theme.colors.textPrimary;
 
   const innerContent = loading ? (
     <ActivityIndicator size="small" color={textColor} />
@@ -108,32 +91,23 @@ export function AppButton({
 
   return (
     <AnimatedPressable
-      onPress={handlePress}
-      onPressIn={() => {
-        if (!isDisabled && !reducedMotion) {
-          scale.value = withSpring(motion.pressScaleButton, motion.springPress);
-        }
-      }}
-      onPressOut={() => {
-        if (!reducedMotion) {
-          scale.value = withSpring(1, motion.springPress);
-        }
-      }}
+      onPress={onPress}
       disabled={isDisabled}
-      accessibilityRole="button"
+      haptic={isDisabled ? 'none' : 'light'}
+      pressScale={theme.motion.pressScaleButton}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={[
+      style={style}
+      contentStyle={[
         styles.button,
         {
           backgroundColor,
           borderColor,
-          borderWidth: variant === 'secondary' ? 1 : 0,
+          borderWidth:
+            variant === 'secondary' || variant === 'destructive' ? 1 : 0,
           borderRadius: radii.control,
           opacity: isDisabled ? 0.45 : 1,
         },
-        animatedStyle,
-        style,
       ]}
     >
       {isGradient ? (

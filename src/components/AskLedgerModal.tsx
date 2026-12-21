@@ -1,5 +1,5 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { Sparkles } from 'lucide-react-native';
+import { Sparkles, X } from 'lucide-react-native';
 import {
   useCallback,
   useEffect,
@@ -43,13 +43,6 @@ interface AskResult {
   spec: LedgerQuerySpec;
   data: LedgerQueryResult;
 }
-
-const EXAMPLE_QUESTIONS = [
-  'Food spend this month',
-  'UPI spend last 30 days',
-  'Who owes me money?',
-  'Top categories this month',
-] as const;
 
 function formatAskError(message: string): string {
   if (message === 'No API key saved. Add one in Settings.') {
@@ -262,7 +255,7 @@ export function AskLedgerModal({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
           onPress={handleClose}
           accessibilityLabel="Close Ask My Ledger"
         />
@@ -270,8 +263,8 @@ export function AskLedgerModal({
           style={[
             styles.sheet,
             {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.borderHairline,
+              backgroundColor: theme.colors.surfaceSolid,
+              borderColor: theme.colors.borderSpecular,
               paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
             },
           ]}
@@ -279,7 +272,7 @@ export function AskLedgerModal({
           <View
             style={[
               styles.sheetHandle,
-              { backgroundColor: theme.colors.borderHairline },
+              { backgroundColor: theme.colors.borderSpecular },
             ]}
           />
           <ScrollView
@@ -288,39 +281,38 @@ export function AskLedgerModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.titleRow}>
-              <Sparkles
-                size={20}
-                color={theme.colors.accent}
-                strokeWidth={1.9}
-              />
-              <Text style={styles.sheetTitle}>Ask My Ledger</Text>
-            </View>
-            <Text style={styles.sheetSubtitle}>
-              Ask in plain English. AI only writes a validated query spec;
-              SQLite calculates every paisa.
-            </Text>
-
-            <Text style={styles.sectionLabel}>Try an example</Text>
-            <View style={styles.examplesRow}>
-              {EXAMPLE_QUESTIONS.map((example) => (
-                <Chip
-                  key={example}
-                  label={example}
-                  onPress={() => {
-                    void runQuestion(example);
-                  }}
-                  disabled={isAsking}
+            <View style={styles.headerRow}>
+              <View style={styles.titleRow}>
+                <Sparkles
+                  size={18}
+                  color={theme.colors.accent}
+                  strokeWidth={1.9}
                 />
-              ))}
+                <Text style={styles.sheetTitle}>Ask Ledger</Text>
+              </View>
+              <Pressable
+                onPress={handleClose}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close Ask Ledger"
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  pressed && { opacity: 0.6 },
+                ]}
+              >
+                <X
+                  size={20}
+                  color={theme.colors.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
             </View>
 
-            <Text style={styles.sectionLabel}>Your question</Text>
             <TextInput
               value={question}
               onChangeText={handleQuestionChange}
-              placeholder="e.g. How much did I spend on Food this month?"
-              placeholderTextColor={theme.colors.textSecondary}
+              placeholder="Ask a question…"
+              placeholderTextColor={theme.colors.textMuted}
               multiline
               numberOfLines={2}
               maxLength={300}
@@ -338,12 +330,6 @@ export function AskLedgerModal({
 
             <View style={styles.actionsRow}>
               <AppButton
-                label="Close"
-                variant="secondary"
-                onPress={handleClose}
-                style={styles.actionBtn}
-              />
-              <AppButton
                 label="Ask"
                 variant="ai"
                 onPress={handleAsk}
@@ -352,12 +338,6 @@ export function AskLedgerModal({
                 style={styles.actionBtn}
               />
             </View>
-
-            <Text style={styles.helperText}>
-              {isAsking
-                ? 'Reading your question…'
-                : 'Only your question text is sent to the AI, never your ledger data.'}
-            </Text>
 
             {result ? (
               <Card style={styles.resultCard}>
@@ -445,7 +425,6 @@ function createStyles(theme: AppTheme) {
     },
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
       borderTopLeftRadius: 28,
@@ -455,10 +434,22 @@ function createStyles(theme: AppTheme) {
       paddingTop: spacing.sm,
       maxHeight: '88%',
     },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
     titleRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
+    },
+    closeBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     sheetScroll: {
       flexShrink: 1,

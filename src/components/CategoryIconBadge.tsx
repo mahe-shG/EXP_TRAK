@@ -19,36 +19,25 @@ import { useAppTheme } from './ThemeProvider';
 
 interface CategoryVisual {
   Icon: LucideIcon;
-  color: string;
+  filled?: boolean;
 }
 
-/** Semantic groups: neutral slate by default, soft emerald/violet/amber/rose where meaningful. */
+/** Pure monochrome icon badges: filled for income, crisp frosted outline for expenses. */
 const CATEGORY_VISUALS: Record<string, CategoryVisual> = {
-  Salary: { Icon: Briefcase, color: '#10B981' },
-  Freelance: { Icon: Laptop, color: '#10B981' },
-  Allowance: { Icon: Wallet, color: '#10B981' },
-  Gift: { Icon: Gift, color: '#8B5CF6' },
-  Groceries: { Icon: ShoppingCart, color: '#10B981' },
-  Food: { Icon: Utensils, color: '#F59E0B' },
-  Bills: { Icon: Receipt, color: '#F59E0B' },
-  Health: { Icon: HeartPulse, color: '#F43F5E' },
-  Shopping: { Icon: ShoppingBag, color: '#8B5CF6' },
-  Entertainment: { Icon: Film, color: '#8B5CF6' },
-  Transport: { Icon: Car, color: '#64748B' },
-  Education: { Icon: GraduationCap, color: '#6366F1' },
-  Other: { Icon: Tag, color: '#64748B' },
+  Salary: { Icon: Briefcase, filled: true },
+  Freelance: { Icon: Laptop, filled: true },
+  Allowance: { Icon: Wallet, filled: true },
+  Gift: { Icon: Gift, filled: true },
+  Groceries: { Icon: ShoppingCart },
+  Food: { Icon: Utensils },
+  Bills: { Icon: Receipt },
+  Health: { Icon: HeartPulse },
+  Shopping: { Icon: ShoppingBag },
+  Entertainment: { Icon: Film },
+  Transport: { Icon: Car },
+  Education: { Icon: GraduationCap },
+  Other: { Icon: Tag },
 };
-
-function hexToRgba(hex: string, alpha: number): string {
-  const cleaned = hex.replace('#', '');
-  if (cleaned.length !== 6) {
-    return `rgba(100, 116, 139, ${alpha})`;
-  }
-  const r = parseInt(cleaned.slice(0, 2), 16);
-  const g = parseInt(cleaned.slice(2, 4), 16);
-  const b = parseInt(cleaned.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 export function getCategoryVisual(category: string): CategoryVisual {
   return CATEGORY_VISUALS[category] ?? CATEGORY_VISUALS.Other;
@@ -61,7 +50,7 @@ export interface CategoryIconBadgeProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** Soft-tinted Lucide icon inside a crisp circular badge. */
+/** Pure B&W Lucide icon inside a circular frosted badge. */
 export function CategoryIconBadge({
   category,
   size = 40,
@@ -69,16 +58,17 @@ export function CategoryIconBadge({
   style,
 }: CategoryIconBadgeProps) {
   const { theme } = useAppTheme();
-  const { Icon, color } = getCategoryVisual(category);
-  const isNeutral = color === '#64748B';
+  const { Icon, filled } = getCategoryVisual(category);
 
-  const bgColor = isNeutral
-    ? theme.colors.surfaceElevated
-    : hexToRgba(color, theme.isDark ? 0.14 : 0.1);
-  const borderColor = isNeutral
-    ? theme.colors.border
-    : hexToRgba(color, theme.isDark ? 0.24 : 0.18);
-  const iconColor = isNeutral ? theme.colors.textSecondary : color;
+  const bgColor = filled
+    ? theme.colors.primaryCta
+    : theme.colors.surfaceElevated;
+  const borderColor = filled
+    ? theme.colors.primaryCta
+    : theme.colors.border;
+  const iconColor = filled
+    ? theme.colors.onAccent
+    : theme.colors.textPrimary;
 
   return (
     <View

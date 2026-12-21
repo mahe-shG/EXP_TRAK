@@ -16,7 +16,7 @@ export interface ChipProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const HIT_SLOP = { top: 4, bottom: 4 };
+const HIT_SLOP = { top: 5, bottom: 5, left: 2, right: 2 };
 
 export function Chip({
   label,
@@ -28,10 +28,14 @@ export function Chip({
   const { theme } = useTheme();
 
   const backgroundColor = active
-    ? theme.colors.accent
+    ? theme.colors.primaryCta
     : theme.colors.surface;
-  const borderColor = active ? theme.colors.accent : theme.colors.border;
-  const textColor = active ? theme.colors.onAccent : theme.colors.textSecondary;
+  const borderColor = active
+    ? theme.colors.primaryCta
+    : theme.colors.border;
+  const textColor = active
+    ? theme.colors.onAccent
+    : theme.colors.textSecondary;
 
   return (
     <Pressable

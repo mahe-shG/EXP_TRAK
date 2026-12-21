@@ -6,6 +6,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   Eye,
   EyeOff,
@@ -29,6 +30,7 @@ import {
 } from 'react-native';
 import Animated, {
   FadeInDown,
+  FadeOutUp,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -37,20 +39,22 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AmountText,
+  AnimatedPressable,
   AppButton,
   CategoryIconBadge,
   Chip,
   EmptyState,
+  GlassCard,
   ScreenContainer,
   Snackbar,
   useAppTheme,
 } from '../../src/components';
-import { AiQuickAddModal } from '../../src/components/AiQuickAddModal';
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
 } from '../../src/constants/categories';
 import type { AppTheme } from '../../src/constants/theme';
+import { useAiQuickAdd } from '../../src/context/AiQuickAddContext';
 import {
   getMonthTotals,
   listExpenses,
@@ -61,8 +65,6 @@ import {
 } from '../../src/db/expenses';
 import { getPendingTotals, type PendingTotals } from '../../src/db/lends';
 import { consumeLastDeletedExpense } from '../../src/utils/undo';
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface ExpenseSection {
   title: string;
@@ -283,9 +285,9 @@ export default function HomeScreen() {
   const db = useSQLiteContext();
   const { theme, isDark, toggleTheme, privacyMask, setPrivacyMask } =
     useAppTheme();
+  const aiQuickAdd = useAiQuickAdd();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const addScale = useSharedValue(1);
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [totals, setTotals] = useState<MonthTotals>(INITIAL_TOTALS);
@@ -300,11 +302,31 @@ export default function HomeScreen() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [showDateFilter, setShowDateFilter] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const chevronRotate = useSharedValue(0);
+
+  useEffect(() => {
+    const target = filtersOpen ? 180 : 0;
+    chevronRotate.set(
+      reducedMotion ? target : withSpring(target, theme.motion.springSnappy)
+    );
+  }, [filtersOpen, reducedMotion, chevronRotate, theme.motion.springSnappy]);
+
+  const chevronAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${chevronRotate.get()}deg` }],
+  }));
 
   const [pendingUndo, setPendingUndo] = useState<Expense | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [aiQuickAddVisible, setAiQuickAddVisible] = useState(false);
+
+  const aiSavedTick = aiQuickAdd?.savedTick ?? 0;
+  useEffect(() => {
+    if (aiSavedTick > 0) {
+      setRefreshTick((t) => t + 1);
+    }
+  }, [aiSavedTick]);
 
   const now = new Date();
   const currentMonth = format(now, 'yyyy-MM');
@@ -331,10 +353,6 @@ export default function HomeScreen() {
   const hasActiveFilters = Boolean(
     searchQuery.trim() || selectedCategory !== 'All' || hasDateRange
   );
-
-  const addAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: addScale.value }],
-  }));
 
   useEffect(() => {
     return () => {
@@ -468,18 +486,19 @@ export default function HomeScreen() {
     setShowDateFilter(false);
   }, []);
 
+  const handleToggleFilters = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      void Haptics.selectionAsync().catch(() => {
+        // Ignore on devices without haptics.
+      });
+    }
+    setFiltersOpen((prev) => !prev);
+  }, []);
+
   const handleOpenAiQuickAdd = useCallback(() => {
     lightHaptic();
-    setAiQuickAddVisible(true);
-  }, []);
-
-  const handleCloseAiQuickAdd = useCallback(() => {
-    setAiQuickAddVisible(false);
-  }, []);
-
-  const handleAiQuickAddSaved = useCallback(() => {
-    setRefreshTick((t) => t + 1);
-  }, []);
+    aiQuickAdd?.openAiQuickAdd();
+  }, [aiQuickAdd]);
 
   const handleUndo = useCallback(async () => {
     if (!pendingUndo) {
@@ -589,14 +608,15 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Hero Net Balance card */}
+        {/* Hero Net Balance glass card */}
         <Animated.View
           entering={reducedMotion ? undefined : FadeInDown.duration(220)}
         >
-          <LinearGradient
-            colors={theme.gradients.heroCard}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+          <GlassCard
+            blur
+            tintColors={theme.gradients.heroCard}
+            radius={theme.radii.card}
+            padding={theme.spacing.lg}
             style={styles.heroCard}
           >
             <Text style={styles.balanceLabel}>NET BALANCE</Text>
@@ -639,18 +659,16 @@ export default function HomeScreen() {
                 />
               </View>
             </View>
-          </LinearGradient>
+          </GlassCard>
         </Animated.View>
 
-        {/* AI Quick Add command bar with 1.5px signature gradient border */}
-        <Pressable
+        {/* AI Quick Add command bar with 1.5px copper-to-patina-teal border */}
+        <AnimatedPressable
           onPress={handleOpenAiQuickAdd}
-          accessibilityRole="button"
+          haptic="light"
+          pressScale={0.985}
           accessibilityLabel="AI Quick Add"
-          style={({ pressed }) => [
-            styles.aiBarWrap,
-            pressed && styles.pressed,
-          ]}
+          style={styles.aiBarWrap}
         >
           <LinearGradient
             colors={theme.gradients.aiSignature}
@@ -665,10 +683,14 @@ export default function HomeScreen() {
                 end={{ x: 1, y: 1 }}
                 style={styles.aiIconBadge}
               >
-                <Sparkles size={15} color="#FFFFFF" strokeWidth={2.2} />
+                <Sparkles
+                  size={15}
+                  color={theme.colors.onGradient}
+                  strokeWidth={2.2}
+                />
               </LinearGradient>
               <Text style={styles.aiBarPlaceholder} numberOfLines={1}>
-                Ask AI to log: &quot;chai 20 upi&quot;
+                Quick add…
               </Text>
               <ChevronRight
                 size={16}
@@ -677,7 +699,7 @@ export default function HomeScreen() {
               />
             </View>
           </LinearGradient>
-        </Pressable>
+        </AnimatedPressable>
 
         {/* Optional read-only lent strip */}
         {lentTotals.owedToMe > 0 || lentTotals.owedByMe > 0 ? (
@@ -725,51 +747,88 @@ export default function HomeScreen() {
           </Pressable>
         ) : null}
 
-        {/* Search + category pills */}
+        {/* Search + collapsible category filter toggle */}
         <View style={styles.filterSection}>
-          <View style={styles.searchWrap}>
-            <Search
-              size={16}
-              color={theme.colors.textMuted}
-              strokeWidth={1.75}
-            />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.searchInput}
-              clearButtonMode="while-editing"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+          <View style={styles.searchRow}>
+            <View style={[styles.searchWrap, styles.flex1]}>
+              <Search
+                size={16}
+                color={theme.colors.textMuted}
+                strokeWidth={1.75}
+              />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.searchInput}
+                clearButtonMode="while-editing"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
+            <Pressable
+              onPress={handleToggleFilters}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: filtersOpen }}
+              accessibilityLabel="Toggle category filters"
+              style={({ pressed }) => [
+                styles.filterTogglePill,
+                (selectedCategory !== 'All' || hasDateRange) &&
+                  styles.filterTogglePillActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              {selectedCategory !== 'All' || hasDateRange ? (
+                <View style={styles.filterDot} />
+              ) : null}
+              <Text style={styles.filterToggleText} numberOfLines={1}>
+                {selectedCategory !== 'All' ? selectedCategory : 'Categories'}
+              </Text>
+              <Animated.View style={chevronAnimStyle}>
+                <ChevronDown
+                  size={16}
+                  color={theme.colors.textPrimary}
+                  strokeWidth={2}
+                />
+              </Animated.View>
+            </Pressable>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-            keyboardShouldPersistTaps="handled"
-          >
-            {ALL_CATEGORIES.map((cat) => (
-              <Chip
-                key={cat}
-                label={cat}
-                active={cat === selectedCategory}
-                onPress={() => setSelectedCategory(cat)}
-              />
-            ))}
-            <Chip
-              label={showDateFilter ? 'Hide dates' : 'Dates'}
-              active={hasDateRange || showDateFilter}
-              onPress={() => setShowDateFilter((prev) => !prev)}
-            />
-            {hasActiveFilters ? (
-              <Chip label="Clear" onPress={handleClearFilters} />
-            ) : null}
-          </ScrollView>
+          {filtersOpen ? (
+            <Animated.View
+              entering={reducedMotion ? undefined : FadeInDown.duration(180)}
+              exiting={reducedMotion ? undefined : FadeOutUp.duration(140)}
+            >
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsScroll}
+                keyboardShouldPersistTaps="handled"
+              >
+                {ALL_CATEGORIES.map((cat) => (
+                  <Chip
+                    key={cat}
+                    label={cat}
+                    active={cat === selectedCategory}
+                    onPress={() => setSelectedCategory(cat)}
+                  />
+                ))}
+                <Chip
+                  label={showDateFilter ? 'Hide dates' : 'Dates'}
+                  active={hasDateRange || showDateFilter}
+                  onPress={() => setShowDateFilter((prev) => !prev)}
+                />
+                {hasActiveFilters ? (
+                  <Chip label="Clear" onPress={handleClearFilters} />
+                ) : null}
+              </ScrollView>
+            </Animated.View>
+          ) : null}
 
-          {showDateFilter ? (
+          {showDateFilter && filtersOpen ? (
             <View style={styles.dateInputsWrap}>
               <View style={styles.dateInputsRow}>
                 <TextInput
@@ -814,6 +873,9 @@ export default function HomeScreen() {
       lentTotals,
       searchQuery,
       selectedCategory,
+      filtersOpen,
+      handleToggleFilters,
+      chevronAnimStyle,
       showDateFilter,
       hasDateRange,
       hasActiveFilters,
@@ -856,7 +918,7 @@ export default function HomeScreen() {
     return (
       <EmptyState
         style={styles.emptyState}
-        title="No transactions yet"
+        title="No entries"
       />
     );
   }, [
@@ -874,10 +936,10 @@ export default function HomeScreen() {
     router.push('/add-expense');
   }, []);
 
-  const fabBottom = pendingUndo !== null ? 76 : 16;
+  const fabBottom = Math.max(insets.bottom, 10) + (pendingUndo !== null ? 148 : 88);
 
   return (
-    <ScreenContainer padded={false} edges={['top', 'left', 'right']}>
+    <ScreenContainer transparent padded={false} edges={['top', 'left', 'right']}>
       <SectionList
         style={styles.list}
         sections={sections}
@@ -888,7 +950,7 @@ export default function HomeScreen() {
         ListEmptyComponent={renderEmpty}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+          { paddingBottom: Math.max(insets.bottom, 16) + 150 },
         ]}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
@@ -900,24 +962,16 @@ export default function HomeScreen() {
         message="Deleted"
         actionLabel="Undo"
         onAction={handleUndo}
-        bottomOffset={16}
+        bottomOffset={Math.max(insets.bottom, 10) + 84}
       />
 
-      {/* Gradient floating Add button */}
+      {/* Champagne sand / ink floating Add button */}
       <AnimatedPressable
         onPress={handleAddPress}
-        onPressIn={() => {
-          if (!reducedMotion) {
-            addScale.value = withSpring(0.94, theme.motion.springPress);
-          }
-        }}
-        onPressOut={() => {
-          if (!reducedMotion) {
-            addScale.value = withSpring(1, theme.motion.springPress);
-          }
-        }}
-        style={[styles.fabSingle, { bottom: fabBottom }, addAnimatedStyle]}
-        accessibilityRole="button"
+        haptic="light"
+        pressScale={0.94}
+        style={[styles.fabAnchor, { bottom: fabBottom }]}
+        contentStyle={styles.fabSingle}
         accessibilityLabel="Add transaction"
       >
         <LinearGradient
@@ -926,15 +980,9 @@ export default function HomeScreen() {
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />
+        <Plus size={18} color={theme.colors.onAccent} strokeWidth={2.4} />
         <Text style={styles.addFabText}>Add</Text>
       </AnimatedPressable>
-
-      <AiQuickAddModal
-        visible={aiQuickAddVisible}
-        onRequestClose={handleCloseAiQuickAdd}
-        onSaved={handleAiQuickAddSaved}
-      />
     </ScreenContainer>
   );
 }
@@ -982,10 +1030,6 @@ function createStyles(theme: AppTheme) {
     heroCard: {
       marginTop: spacing.xs,
       marginBottom: spacing.md,
-      borderRadius: radii.card,
-      borderWidth: 1,
-      borderColor: colors.heroBorder,
-      padding: spacing.lg,
     },
     balanceLabel: {
       ...typography.sectionLabel,
@@ -1011,12 +1055,12 @@ function createStyles(theme: AppTheme) {
       paddingHorizontal: 10,
       borderRadius: radii.control,
       backgroundColor: theme.isDark
-        ? 'rgba(16, 185, 129, 0.12)'
-        : 'rgba(5, 150, 105, 0.08)',
+        ? 'rgba(108, 196, 155, 0.09)'
+        : 'rgba(31, 122, 90, 0.06)',
       borderWidth: 1,
       borderColor: theme.isDark
-        ? 'rgba(16, 185, 129, 0.24)'
-        : 'rgba(5, 150, 105, 0.18)',
+        ? 'rgba(108, 196, 155, 0.22)'
+        : 'rgba(31, 122, 90, 0.18)',
     },
     statPillOut: {
       flex: 1,
@@ -1028,12 +1072,12 @@ function createStyles(theme: AppTheme) {
       paddingHorizontal: 10,
       borderRadius: radii.control,
       backgroundColor: theme.isDark
-        ? 'rgba(244, 63, 94, 0.12)'
-        : 'rgba(225, 29, 72, 0.08)',
+        ? 'rgba(224, 133, 120, 0.09)'
+        : 'rgba(181, 74, 64, 0.06)',
       borderWidth: 1,
       borderColor: theme.isDark
-        ? 'rgba(244, 63, 94, 0.24)'
-        : 'rgba(225, 29, 72, 0.18)',
+        ? 'rgba(224, 133, 120, 0.22)'
+        : 'rgba(181, 74, 64, 0.18)',
     },
     inOutLabel: {
       ...typography.sectionLabel,
@@ -1055,7 +1099,7 @@ function createStyles(theme: AppTheme) {
     aiBarInner: {
       minHeight: 48,
       borderRadius: radii.control,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceSolid,
       paddingHorizontal: spacing.md,
       flexDirection: 'row',
       alignItems: 'center',
@@ -1095,6 +1139,38 @@ function createStyles(theme: AppTheme) {
     filterSection: {
       paddingTop: spacing.md,
       gap: spacing.sm,
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    filterTogglePill: {
+      minHeight: layout.minTouchTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      maxWidth: 148,
+    },
+    filterTogglePillActive: {
+      backgroundColor: colors.surfaceElevated,
+      borderColor: colors.borderSpecular,
+    },
+    filterDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.textPrimary,
+    },
+    filterToggleText: {
+      ...typography.badge,
+      color: colors.textPrimary,
+      flexShrink: 1,
     },
     searchWrap: {
       flexDirection: 'row',
@@ -1165,9 +1241,11 @@ function createStyles(theme: AppTheme) {
       textAlign: 'center',
       marginBottom: spacing.md,
     },
-    fabSingle: {
+    fabAnchor: {
       position: 'absolute',
       right: layout.screenPadding,
+    },
+    fabSingle: {
       height: 50,
       paddingHorizontal: 20,
       borderRadius: radii.pill,
@@ -1175,16 +1253,18 @@ function createStyles(theme: AppTheme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      shadowColor: '#6366F1',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderSpecular,
+      shadowColor: theme.isDark ? '#FFFFFF' : '#000000',
       shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.35,
+      shadowOpacity: 0.22,
       shadowRadius: 10,
       elevation: 6,
     },
     addFabText: {
       ...typography.body,
       fontFamily: theme.fonts.bold,
-      color: '#FFFFFF',
+      color: colors.onAccent,
     },
   });
 }

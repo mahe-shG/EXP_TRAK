@@ -228,7 +228,7 @@ export function LendNudgeModal({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
           onPress={handleClose}
           accessibilityLabel="Close lend nudge"
         />
@@ -236,8 +236,8 @@ export function LendNudgeModal({
           style={[
             styles.sheet,
             {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.borderHairline,
+              backgroundColor: theme.colors.surfaceSolid,
+              borderColor: theme.colors.borderSpecular,
               paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
             },
           ]}
@@ -245,7 +245,7 @@ export function LendNudgeModal({
           <View
             style={[
               styles.sheetHandle,
-              { backgroundColor: theme.colors.borderHairline },
+              { backgroundColor: theme.colors.borderSpecular },
             ]}
           />
           <ScrollView
@@ -262,10 +262,6 @@ export function LendNudgeModal({
               />
               <Text style={styles.sheetTitle}>Draft a nudge</Text>
             </View>
-            <Text style={styles.sheetSubtitle}>
-              A short reminder you can edit before sharing. Nothing is saved to
-              your ledger.
-            </Text>
 
             {target ? (
               <Card style={styles.recipientCard}>
@@ -439,7 +435,6 @@ function createStyles(theme: AppTheme) {
     },
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
       borderTopLeftRadius: 28,

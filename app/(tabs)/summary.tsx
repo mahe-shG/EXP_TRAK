@@ -23,11 +23,13 @@ import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AmountText,
+  AnimatedPressable,
   AppButton,
   Card,
   CategoryIconBadge,
   Chip,
   EmptyState,
+  GlassCard,
   ProgressBar,
   ScreenContainer,
   useAppTheme,
@@ -407,10 +409,10 @@ export default function SummaryScreen() {
     return { data, labels };
   }, [trend, theme.colors.expense, theme.colors.income]);
 
-  const bottomClearance = Math.max(insets.bottom, 16) + 32;
+  const bottomClearance = Math.max(insets.bottom, 16) + 112;
 
   return (
-    <ScreenContainer padded={false} edges={['left', 'right']}>
+    <ScreenContainer transparent padded={false} edges={['left', 'right']}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
@@ -516,18 +518,13 @@ export default function SummaryScreen() {
               </View>
             </Animated.View>
 
-            {/* Ask Ledger signature gradient pill */}
-            <Pressable
-              onPress={() => {
-                lightHaptic();
-                setAskLedgerVisible(true);
-              }}
-              accessibilityRole="button"
+            {/* Ask Ledger copper-to-patina-teal gradient pill */}
+            <AnimatedPressable
+              onPress={() => setAskLedgerVisible(true)}
+              haptic="light"
+              pressScale={0.97}
               accessibilityLabel="Ask Ledger"
-              style={({ pressed }) => [
-                styles.askBtn,
-                pressed && styles.pressed,
-              ]}
+              contentStyle={styles.askBtn}
             >
               <LinearGradient
                 colors={theme.gradients.aiSignature}
@@ -535,9 +532,13 @@ export default function SummaryScreen() {
                 end={{ x: 1, y: 0.5 }}
                 style={StyleSheet.absoluteFill}
               />
-              <Sparkles size={16} color="#FFFFFF" strokeWidth={2.1} />
+              <Sparkles
+                size={16}
+                color={theme.colors.onGradient}
+                strokeWidth={2.1}
+              />
               <Text style={styles.askBtnText}>Ask Ledger</Text>
-            </Pressable>
+            </AnimatedPressable>
 
             {/* Donut Breakdown */}
             <Animated.View
@@ -547,7 +548,7 @@ export default function SummaryScreen() {
               style={styles.section}
             >
               <Text style={styles.sectionLabelSpaced}>BREAKDOWN</Text>
-              <Card>
+              <GlassCard blur radius={theme.radii.card} padding={theme.spacing.lg}>
                 {hasBreakdown ? (
                   <>
                     <View style={styles.donutWrap}>
@@ -557,8 +558,8 @@ export default function SummaryScreen() {
                         radius={80}
                         innerRadius={56}
                         strokeWidth={2}
-                        strokeColor={theme.colors.surface}
-                        innerCircleColor={theme.colors.surface}
+                        strokeColor={theme.colors.surfaceSolid}
+                        innerCircleColor={theme.colors.surfaceSolid}
                         focusOnPress={false}
                         centerLabelComponent={() => (
                           <View style={styles.donutCenter}>
@@ -611,7 +612,7 @@ export default function SummaryScreen() {
                     style={styles.cardEmpty}
                   />
                 )}
-              </Card>
+              </GlassCard>
             </Animated.View>
 
             {/* Top Categories */}
@@ -834,7 +835,7 @@ export default function SummaryScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable
-            style={styles.modalBackdrop}
+            style={[styles.modalBackdrop, { backgroundColor: theme.colors.scrim }]}
             onPress={closeBudgetSheet}
             accessibilityLabel="Close budget sheet"
           />
@@ -842,8 +843,8 @@ export default function SummaryScreen() {
             style={[
               styles.sheet,
               {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surfaceSolid,
+                borderColor: theme.colors.borderSpecular,
                 paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
               },
             ]}
@@ -851,7 +852,7 @@ export default function SummaryScreen() {
             <View
               style={[
                 styles.sheetHandle,
-                { backgroundColor: theme.colors.border },
+                { backgroundColor: theme.colors.borderSpecular },
               ]}
             />
             <ScrollView
@@ -1063,16 +1064,18 @@ function createStyles(theme: AppTheme) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: spacing.sm,
-      shadowColor: '#6366F1',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderSpecular,
+      shadowColor: colors.accent,
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.3,
+      shadowOpacity: 0.28,
       shadowRadius: 8,
       elevation: 4,
     },
     askBtnText: {
       ...typography.body,
       fontFamily: theme.fonts.bold,
-      color: '#FFFFFF',
+      color: colors.onGradient,
     },
     section: {
       marginTop: spacing.xl,
@@ -1235,7 +1238,6 @@ function createStyles(theme: AppTheme) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.6)',
     },
     sheet: {
       borderTopLeftRadius: 24,

@@ -54,8 +54,8 @@ export function Snackbar({
         {
           bottom: bottomOffset,
           borderRadius: radii.control,
-          backgroundColor: theme.colors.surfaceElevated,
-          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surfaceSolid,
+          borderColor: theme.colors.borderSpecular,
           paddingLeft: spacing.lg,
         },
         style,
@@ -83,7 +83,7 @@ export function Snackbar({
             style={[
               theme.typography.badge,
               styles.actionText,
-              { color: theme.colors.textPrimary },
+              { color: theme.colors.accent },
             ]}
           >
             {actionLabel}
@@ -105,6 +105,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
     borderWidth: 1,
+    elevation: 8,
   },
   message: {
     flex: 1,

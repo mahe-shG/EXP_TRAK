@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
-import { Check, Mic, Sparkles, Square } from 'lucide-react-native';
+import { ArrowUp, Check, Mic, Sparkles, Square, X } from 'lucide-react-native';
 import {
   useCallback,
   useEffect,
@@ -9,6 +9,9 @@ import {
   useState,
 } from 'react';
 import {
+  ActivityIndicator,
+  BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -26,6 +29,7 @@ import Animated, {
   useSharedValue,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -58,6 +62,11 @@ export interface AiQuickAddModalProps {
   onRequestClose: () => void;
   /** Called after confirmed entries have been written to the ledger. */
   onSaved?: () => void;
+  /**
+   * When `true`, renders as an in-tree animated overlay (sibling of `BlurTargetView`)
+   * with live native blur + Android `BackHandler` instead of a native `<Modal>`.
+   */
+  inline?: boolean;
 }
 
 interface EditableItem {
@@ -96,8 +105,7 @@ type LoggedOutcomeStatus =
   | 'confirmed_edited'
   | 'cancelled';
 
-const QUICK_ADD_PLACEHOLDER =
-  'e.g. chai 20 upi, or lent 500 to Rahul for dinner';
+const QUICK_ADD_PLACEHOLDER = 'Type or speak…';
 
 const TYPE_LABELS: Record<QuickEntryType, string> = {
   expense: 'Expense',
@@ -333,9 +341,10 @@ export function AiQuickAddModal({
   visible,
   onRequestClose,
   onSaved,
+  inline = false,
 }: AiQuickAddModalProps) {
   const db = useSQLiteContext();
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
@@ -356,6 +365,108 @@ export function AiQuickAddModal({
   const reducedMotion = useReducedMotion();
   const pulseScale = useSharedValue(1);
   const pulseOpacity = useSharedValue(0);
+  const overlayOpacity = useSharedValue(0);
+  const sheetTranslateY = useSharedValue(56);
+  const [shouldRender, setShouldRender] = useState(visible);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!inline) {
+      return;
+    }
+    if (exitTimerRef.current) {
+      clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+    if (visible) {
+      setShouldRender(true);
+      if (reducedMotion) {
+        overlayOpacity.set(1);
+        sheetTranslateY.set(0);
+      } else {
+        overlayOpacity.set(0);
+        sheetTranslateY.set(48);
+        overlayOpacity.set(
+          withTiming(1, {
+            duration: 180,
+            easing: theme.motion.easeOut,
+          })
+        );
+        sheetTranslateY.set(
+          withTiming(0, {
+            duration: 220,
+            easing: theme.motion.easeOut,
+          })
+        );
+      }
+    } else if (shouldRender) {
+      Keyboard.dismiss();
+      if (reducedMotion) {
+        overlayOpacity.set(0);
+        sheetTranslateY.set(48);
+        setShouldRender(false);
+      } else {
+        overlayOpacity.set(
+          withTiming(0, {
+            duration: 150,
+            easing: theme.motion.easeOut,
+          })
+        );
+        sheetTranslateY.set(
+          withTiming(48, {
+            duration: 170,
+            easing: theme.motion.easeOut,
+          })
+        );
+        exitTimerRef.current = setTimeout(() => {
+          setShouldRender(false);
+          exitTimerRef.current = null;
+        }, 180);
+      }
+    }
+
+    return () => {
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, [
+    inline,
+    visible,
+    shouldRender,
+    reducedMotion,
+    overlayOpacity,
+    sheetTranslateY,
+    theme.motion.easeOut,
+  ]);
+
+  const inlineBackdropStyle = useAnimatedStyle(() => ({
+    opacity: overlayOpacity.get(),
+  }));
+
+  const inlineSheetAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetTranslateY.get() }],
+    opacity: overlayOpacity.get(),
+  }));
 
   const handleVoiceTranscript = useCallback((spoken: string) => {
     const base = baseTextRef.current;
@@ -421,7 +532,7 @@ export function AiQuickAddModal({
   }, [isListening, stopListening, clearVoiceError, inputText, startListening]);
 
   useEffect(() => {
-    if (!visible) {
+    if (!visible && (!inline || !shouldRender)) {
       abortListening();
       clearVoiceError();
       baseTextRef.current = '';
@@ -437,7 +548,7 @@ export function AiQuickAddModal({
       setFormError(null);
       setIsSaving(false);
     }
-  }, [visible, abortListening, clearVoiceError]);
+  }, [visible, inline, shouldRender, abortListening, clearVoiceError]);
 
   const updateItem = useCallback(
     (key: string, patch: Partial<EditableItem>) => {
@@ -534,6 +645,7 @@ export function AiQuickAddModal({
         latencyMs: result.latencyMs,
         items: result.items,
       };
+      Keyboard.dismiss();
       setPendingInput(trimmedInput);
       setItems(result.items.map(toEditableItem));
     } catch (err) {
@@ -570,6 +682,7 @@ export function AiQuickAddModal({
     if (saveBusyRef.current) {
       return;
     }
+    Keyboard.dismiss();
     abortListening();
     clearVoiceError();
     parseRequestIdRef.current += 1;
@@ -690,184 +803,192 @@ export function AiQuickAddModal({
     }
   }, [db, items, onRequestClose, onSaved]);
 
+  useEffect(() => {
+    if (!inline || !visible || Platform.OS !== 'android') {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleCancel();
+      return true;
+    });
+    return () => sub.remove();
+  }, [inline, visible, handleCancel]);
+
   const selectedCount =
     items?.filter((item) => item.selected).length ?? 0;
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={handleCancel}
-    >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <Pressable
-          style={styles.backdrop}
-          onPress={handleCancel}
-          accessibilityLabel="Close AI Quick Add"
+  const sheetBottomPadding = keyboardVisible
+    ? theme.spacing.md
+    : Math.max(insets.bottom, theme.spacing.lg);
+
+  const sheetHeader = (
+    <View style={styles.headerRow}>
+      <View style={styles.titleRow}>
+        <Sparkles
+          size={18}
+          color={theme.colors.accent}
+          strokeWidth={1.9}
         />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.borderHairline,
-              paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.sheetHandle,
-              { backgroundColor: theme.colors.borderHairline },
-            ]}
+        <Text style={styles.sheetTitle}>Quick Add</Text>
+      </View>
+      <Pressable
+        onPress={handleCancel}
+        disabled={isSaving}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Close Quick Add"
+        style={({ pressed }) => [
+          styles.closeBtn,
+          pressed && styles.closeBtnPressed,
+        ]}
+      >
+        <X
+          size={20}
+          color={theme.colors.textSecondary}
+          strokeWidth={2}
+        />
+      </Pressable>
+    </View>
+  );
+
+  const sheetInner =
+    items === null ? (
+      <View style={styles.composerBlock}>
+        {isListening ? (
+          <Text style={styles.listeningLabel}>Listening…</Text>
+        ) : null}
+
+        <View style={styles.inputWithMicRow}>
+          <TextInput
+            value={inputText}
+            onChangeText={handleInputChange}
+            placeholder={QUICK_ADD_PLACEHOLDER}
+            placeholderTextColor={theme.colors.textMuted}
+            selectionColor={theme.colors.accent}
+            cursorColor={theme.colors.accent}
+            keyboardAppearance={isDark ? 'dark' : 'light'}
+            multiline
+            maxLength={400}
+            editable={!isParsing && !isSaving}
+            returnKeyType="send"
+            submitBehavior="submit"
+            onSubmitEditing={() => {
+              void handleParse();
+            }}
+            textAlignVertical="center"
+            accessibilityLabel="Quick add entry input"
+            style={styles.descriptionInput}
           />
-          <ScrollView
-            style={styles.sheetScroll}
-            contentContainerStyle={styles.sheetContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+
+          <Pressable
+            onPress={handleMicPress}
+            disabled={isParsing || isSaving}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isListening ? 'Stop voice input' : 'Start voice input'
+            }
+            accessibilityState={{ selected: isListening }}
+            style={styles.micTouch}
           >
-            <View style={styles.titleRow}>
-              <Sparkles
-                size={20}
-                color={theme.colors.accent}
-                strokeWidth={1.9}
-              />
-              <Text style={styles.sheetTitle}>AI Quick Add</Text>
-            </View>
-            <Text style={styles.stepLabel}>
-              {items
-                ? `Step 2 of 2 · Review ${items.length} ${items.length === 1 ? 'entry' : 'entries'}`
-                : 'Step 1 of 2 · Describe the entry'}
-            </Text>
-            <Text style={styles.sheetSubtitle}>
-              Nothing is saved until you review and tap Confirm &amp; Save.
-            </Text>
-
-            {items === null ? (
-              <View style={styles.stepBlock}>
-                <View style={styles.fieldLabelRow}>
-                  <Text style={styles.fieldLabel}>Describe the transaction</Text>
-                  {isListening ? (
-                    <Text style={styles.listeningLabel}>Listening…</Text>
-                  ) : null}
-                </View>
-
-                <View style={styles.inputWithMicRow}>
-                  <TextInput
-                    value={inputText}
-                    onChangeText={handleInputChange}
-                    placeholder={QUICK_ADD_PLACEHOLDER}
-                    placeholderTextColor={theme.colors.textSecondary}
-                    multiline
-                    numberOfLines={3}
-                    maxLength={400}
-                    editable={!isParsing && !isSaving}
-                    textAlignVertical="top"
-                    accessibilityLabel="Describe one or more transactions for AI parsing"
-                    style={styles.descriptionInput}
-                  />
-
-                  <Pressable
-                    onPress={handleMicPress}
-                    disabled={isParsing || isSaving}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isListening ? 'Stop voice input' : 'Start voice input'
-                    }
-                    accessibilityState={{ selected: isListening }}
-                    style={styles.micTouch}
-                  >
-                    <Animated.View
-                      style={[
-                        styles.micPulseRing,
-                        { backgroundColor: theme.colors.accent },
-                        pulseRingStyle,
-                      ]}
-                      pointerEvents="none"
-                    />
-                    {isListening ? (
-                      <LinearGradient
-                        colors={theme.gradients.aiSignature}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.micCircle}
-                      >
-                        <Square
-                          size={16}
-                          color="#FFFFFF"
-                          fill="#FFFFFF"
-                          strokeWidth={2}
-                        />
-                      </LinearGradient>
-                    ) : (
-                      <View
-                        style={[
-                          styles.micCircle,
-                          styles.micIdle,
-                          !isVoiceAvailable && styles.micUnavailable,
-                        ]}
-                      >
-                        <Mic
-                          size={20}
-                          color={theme.colors.textPrimary}
-                          strokeWidth={1.8}
-                        />
-                      </View>
-                    )}
-                  </Pressable>
-                </View>
-
-                {voiceError ? (
-                  <Text style={styles.voiceCaptionError}>{voiceError}</Text>
-                ) : (
-                  <Text style={styles.inputHint}>
-                    Add multiple items separated by commas, &quot;and&quot;, or
-                    new lines, e.g. &quot;chai 20 upi, auto 45 cash&quot;.
-                  </Text>
-                )}
-
-                {parseError ? (
-                  <View style={styles.errorBox}>
-                    <Text style={styles.errorText}>{parseError}</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.actionsRow}>
-                  <AppButton
-                    label="Cancel"
-                    variant="secondary"
-                    onPress={handleCancel}
-                    disabled={isSaving}
-                    style={styles.actionBtn}
-                  />
-                  <AppButton
-                    label="Parse"
-                    variant="ai"
-                    onPress={handleParse}
-                    loading={isParsing}
-                    disabled={isParsing || isSaving}
-                    style={styles.actionBtn}
-                  />
-                </View>
-              </View>
+            <Animated.View
+              style={[
+                styles.micPulseRing,
+                { backgroundColor: theme.colors.accent },
+                pulseRingStyle,
+              ]}
+              pointerEvents="none"
+            />
+            {isListening ? (
+              <LinearGradient
+                colors={theme.gradients.aiSignature}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.micCircle}
+              >
+                <Square
+                  size={16}
+                  color={theme.colors.onGradient}
+                  fill={theme.colors.onGradient}
+                  strokeWidth={2}
+                />
+              </LinearGradient>
             ) : (
-              <View style={styles.stepBlock}>
-                {pendingInput ? (
-                  <Text style={styles.sourceText} numberOfLines={2}>
-                    &quot;{pendingInput}&quot;
-                  </Text>
-                ) : null}
-                <Text style={styles.checklistHint}>
-                  Uncheck anything you don&apos;t want to save. Edit any amount,
-                  category, date, or note before confirming.
-                </Text>
+              <View
+                style={[
+                  styles.micCircle,
+                  styles.micIdle,
+                  !isVoiceAvailable && styles.micUnavailable,
+                ]}
+              >
+                <Mic
+                  size={20}
+                  color={theme.colors.textPrimary}
+                  strokeWidth={1.8}
+                />
+              </View>
+            )}
+          </Pressable>
 
-                <View style={styles.checklist}>
+          <Pressable
+            onPress={() => {
+              void handleParse();
+            }}
+            disabled={isParsing || isSaving}
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+            style={({ pressed }) => [
+              styles.sendBtn,
+              (isParsing || isSaving) && { opacity: 0.6 },
+              pressed && { opacity: 0.78 },
+            ]}
+          >
+            <LinearGradient
+              colors={theme.gradients.aiSignature}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            {isParsing ? (
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.onGradient}
+              />
+            ) : (
+              <ArrowUp
+                size={20}
+                color={theme.colors.onGradient}
+                strokeWidth={2.4}
+              />
+            )}
+          </Pressable>
+        </View>
+
+        {voiceError ? (
+          <Text style={styles.voiceCaptionError}>{voiceError}</Text>
+        ) : null}
+
+        {parseError ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{parseError}</Text>
+          </View>
+        ) : null}
+      </View>
+    ) : (
+      <View style={styles.reviewContainer}>
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.stepBlock}>
+            {pendingInput ? (
+              <Text style={styles.sourceText} numberOfLines={2}>
+                &quot;{pendingInput}&quot;
+              </Text>
+            ) : null}
+
+            <View style={styles.checklist}>
                   {items.map((item) => {
                     const isLoan = isLoanType(item.type);
                     const typeTone = getTypeTone(theme, item.type);
@@ -962,7 +1083,7 @@ export function AiQuickAddModal({
                               onChangeText={(text) =>
                                 updateItem(item.key, { personName: text })
                               }
-                              placeholder="e.g. Rahul"
+                              placeholder="Person"
                               placeholderTextColor={
                                 theme.colors.textSecondary
                               }
@@ -971,10 +1092,6 @@ export function AiQuickAddModal({
                               accessibilityLabel={`Person name for entry ${item.position}`}
                               style={styles.textInput}
                             />
-                            <Text style={styles.fieldHint}>
-                              Category saves as Other. Payment mode is not
-                              stored for lent/borrowed entries.
-                            </Text>
                           </>
                         ) : (
                           <>
@@ -1059,32 +1176,118 @@ export function AiQuickAddModal({
                   })}
                 </View>
 
-                {formError ? (
-                  <View style={styles.errorBox}>
-                    <Text style={styles.errorText}>{formError}</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.actionsRow}>
-                  <AppButton
-                    label="Back"
-                    variant="secondary"
-                    onPress={handleBack}
-                    disabled={isSaving}
-                    style={styles.actionBtn}
-                  />
-                  <AppButton
-                    label={`Confirm & Save (${selectedCount})`}
-                    variant="ai"
-                    onPress={handleConfirm}
-                    loading={isSaving}
-                    disabled={isSaving || selectedCount === 0}
-                    style={styles.actionBtn}
-                  />
-                </View>
+            {formError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{formError}</Text>
               </View>
-            )}
-          </ScrollView>
+            ) : null}
+          </View>
+        </ScrollView>
+
+        <View style={styles.actionsRow}>
+          <AppButton
+            label="Back"
+            variant="secondary"
+            onPress={handleBack}
+            disabled={isSaving}
+            style={styles.actionBtn}
+          />
+          <AppButton
+            label={`Save (${selectedCount})`}
+            variant="ai"
+            onPress={handleConfirm}
+            loading={isSaving}
+            disabled={isSaving || selectedCount === 0}
+            style={styles.actionBtn}
+          />
+        </View>
+      </View>
+    );
+
+  if (inline) {
+    if (!shouldRender) {
+      return null;
+    }
+
+    return (
+      <View style={styles.inlineRoot} accessibilityViewIsModal>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: theme.colors.scrim },
+            inlineBackdropStyle,
+          ]}
+        />
+
+        <KeyboardAvoidingView
+          style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={styles.backdropTransparent}
+            onPress={handleCancel}
+            accessibilityLabel="Close Quick Add"
+          />
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.colors.surfaceSolid,
+                borderColor: theme.colors.borderSpecular,
+                paddingBottom: sheetBottomPadding,
+              },
+              inlineSheetAnimStyle,
+            ]}
+          >
+            <View
+              style={[
+                styles.sheetHandle,
+                { backgroundColor: theme.colors.borderSpecular },
+              ]}
+            />
+            {sheetHeader}
+            {sheetInner}
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={handleCancel}
+    >
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable
+          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
+          onPress={handleCancel}
+          accessibilityLabel="Close Quick Add"
+        />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.colors.surfaceSolid,
+              borderColor: theme.colors.borderSpecular,
+              paddingBottom: sheetBottomPadding,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.sheetHandle,
+              { backgroundColor: theme.colors.borderSpecular },
+            ]}
+          />
+          {sheetHeader}
+          {sheetInner}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -1095,13 +1298,24 @@ function createStyles(theme: AppTheme) {
   const { colors, spacing, typography, radii, layout } = theme;
 
   return StyleSheet.create({
+    inlineRoot: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      zIndex: 50,
+    },
     overlay: {
       flex: 1,
       justifyContent: 'flex-end',
     },
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.6)',
+    },
+    backdropTransparent: {
+      flex: 1,
+      backgroundColor: 'transparent',
     },
     sheet: {
       borderTopLeftRadius: 28,
@@ -1111,10 +1325,25 @@ function createStyles(theme: AppTheme) {
       paddingTop: spacing.sm,
       maxHeight: '88%',
     },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
     titleRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
+    },
+    closeBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeBtnPressed: {
+      opacity: 0.6,
     },
     sheetScroll: {
       flexShrink: 1,
@@ -1155,18 +1384,27 @@ function createStyles(theme: AppTheme) {
       ...typography.meta,
       color: colors.textSecondary,
     },
+    composerBlock: {
+      gap: spacing.sm,
+      paddingTop: spacing.xs,
+    },
+    reviewContainer: {
+      flexShrink: 1,
+      gap: spacing.xs,
+    },
     descriptionInput: {
       ...typography.body,
       flex: 1,
-      minHeight: 112,
+      minHeight: 48,
+      maxHeight: 112,
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: radii.control,
       backgroundColor: colors.surfaceElevated,
       color: colors.textPrimary,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      textAlignVertical: 'top',
+      paddingVertical: 12,
+      textAlignVertical: 'center',
     },
     fieldLabelRow: {
       flexDirection: 'row',
@@ -1180,15 +1418,22 @@ function createStyles(theme: AppTheme) {
     },
     inputWithMicRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'flex-end',
       gap: spacing.sm,
+    },
+    sendBtn: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      overflow: 'hidden',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     micTouch: {
       width: layout.minTouchTarget,
       height: layout.minTouchTarget,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: 2,
     },
     micPulseRing: {
       position: 'absolute',
