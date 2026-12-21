@@ -1,5 +1,6 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
-import { Check, Sparkles } from 'lucide-react-native';
+import { Check, Mic, Sparkles, Square } from 'lucide-react-native';
 import {
   useCallback,
   useEffect,
@@ -18,6 +19,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   EXPENSE_CATEGORIES,
@@ -28,6 +38,7 @@ import { logAiEvent } from '../db/aiLog';
 import { recordCategoryCorrection } from '../db/categoryCorrections';
 import { addExpense } from '../db/expenses';
 import { createLend } from '../db/lends';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
   parseNaturalLanguageEntry,
   type ParsedQuickEntry,
@@ -340,9 +351,80 @@ export function AiQuickAddModal({
   const parseBusyRef = useRef(false);
   const saveBusyRef = useRef(false);
   const parseRequestIdRef = useRef(0);
+  const baseTextRef = useRef('');
+
+  const reducedMotion = useReducedMotion();
+  const pulseScale = useSharedValue(1);
+  const pulseOpacity = useSharedValue(0);
+
+  const handleVoiceTranscript = useCallback((spoken: string) => {
+    const base = baseTextRef.current;
+    setInputText(base ? `${base} ${spoken}` : spoken);
+    setParseError(null);
+  }, []);
+
+  const {
+    isAvailable: isVoiceAvailable,
+    isListening,
+    errorMessage: voiceError,
+    clearError: clearVoiceError,
+    startListening,
+    stopListening,
+    abortListening,
+  } = useVoiceInput({
+    lang: 'en-IN',
+    onTranscript: handleVoiceTranscript,
+  });
+
+  useEffect(() => {
+    if (isListening && !reducedMotion) {
+      pulseScale.value = 1;
+      pulseOpacity.value = 0.45;
+      pulseScale.value = withRepeat(
+        withSequence(
+          withTiming(1.32, { duration: 650 }),
+          withTiming(1, { duration: 650 })
+        ),
+        -1,
+        false
+      );
+      pulseOpacity.value = withRepeat(
+        withSequence(
+          withTiming(0.08, { duration: 650 }),
+          withTiming(0.45, { duration: 650 })
+        ),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(pulseScale);
+      cancelAnimation(pulseOpacity);
+      pulseScale.value = 1;
+      pulseOpacity.value = 0;
+    }
+  }, [isListening, reducedMotion, pulseScale, pulseOpacity]);
+
+  const pulseRingStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulseScale.value }],
+    opacity: pulseOpacity.value,
+  }));
+
+  const handleMicPress = useCallback(() => {
+    if (isListening) {
+      stopListening();
+      return;
+    }
+    clearVoiceError();
+    setParseError(null);
+    baseTextRef.current = inputText.trim();
+    void startListening();
+  }, [isListening, stopListening, clearVoiceError, inputText, startListening]);
 
   useEffect(() => {
     if (!visible) {
+      abortListening();
+      clearVoiceError();
+      baseTextRef.current = '';
       parseRequestIdRef.current += 1;
       pendingRef.current = null;
       parseBusyRef.current = false;
@@ -355,7 +437,7 @@ export function AiQuickAddModal({
       setFormError(null);
       setIsSaving(false);
     }
-  }, [visible]);
+  }, [visible, abortListening, clearVoiceError]);
 
   const updateItem = useCallback(
     (key: string, patch: Partial<EditableItem>) => {
@@ -382,15 +464,23 @@ export function AiQuickAddModal({
     setFormError(null);
   }, []);
 
-  const handleInputChange = useCallback((text: string) => {
-    setInputText(text);
-    setParseError(null);
-  }, []);
+  const handleInputChange = useCallback(
+    (text: string) => {
+      setInputText(text);
+      setParseError(null);
+      clearVoiceError();
+    },
+    [clearVoiceError]
+  );
 
   const handleParse = useCallback(async () => {
     if (parseBusyRef.current || saveBusyRef.current) {
       return;
     }
+    if (isListening) {
+      abortListening();
+    }
+    clearVoiceError();
 
     const trimmedInput = inputText.trim();
     if (!trimmedInput) {
@@ -460,7 +550,7 @@ export function AiQuickAddModal({
         setIsParsing(false);
       }
     }
-  }, [db, inputText]);
+  }, [db, inputText, isListening, abortListening, clearVoiceError]);
 
   const handleBack = useCallback(() => {
     if (saveBusyRef.current || parseBusyRef.current) {
@@ -480,6 +570,8 @@ export function AiQuickAddModal({
     if (saveBusyRef.current) {
       return;
     }
+    abortListening();
+    clearVoiceError();
     parseRequestIdRef.current += 1;
     const pending = pendingRef.current;
     pendingRef.current = null;
@@ -489,7 +581,7 @@ export function AiQuickAddModal({
       void recordAiLogOutcome(db, pending, 'cancelled', []);
     }
     onRequestClose();
-  }, [db, onRequestClose]);
+  }, [db, onRequestClose, abortListening, clearVoiceError]);
 
   const handleConfirm = useCallback(async () => {
     if (saveBusyRef.current || parseBusyRef.current) {
@@ -658,24 +750,86 @@ export function AiQuickAddModal({
 
             {items === null ? (
               <View style={styles.stepBlock}>
-                <Text style={styles.fieldLabel}>Describe the transaction</Text>
-                <TextInput
-                  value={inputText}
-                  onChangeText={handleInputChange}
-                  placeholder={QUICK_ADD_PLACEHOLDER}
-                  placeholderTextColor={theme.colors.textSecondary}
-                  multiline
-                  numberOfLines={3}
-                  maxLength={400}
-                  editable={!isParsing && !isSaving}
-                  textAlignVertical="top"
-                  accessibilityLabel="Describe one or more transactions for AI parsing"
-                  style={styles.descriptionInput}
-                />
-                <Text style={styles.inputHint}>
-                  Add multiple items separated by commas, &quot;and&quot;, or
-                  new lines, e.g. &quot;chai 20 upi, auto 45 cash&quot;.
-                </Text>
+                <View style={styles.fieldLabelRow}>
+                  <Text style={styles.fieldLabel}>Describe the transaction</Text>
+                  {isListening ? (
+                    <Text style={styles.listeningLabel}>Listening…</Text>
+                  ) : null}
+                </View>
+
+                <View style={styles.inputWithMicRow}>
+                  <TextInput
+                    value={inputText}
+                    onChangeText={handleInputChange}
+                    placeholder={QUICK_ADD_PLACEHOLDER}
+                    placeholderTextColor={theme.colors.textSecondary}
+                    multiline
+                    numberOfLines={3}
+                    maxLength={400}
+                    editable={!isParsing && !isSaving}
+                    textAlignVertical="top"
+                    accessibilityLabel="Describe one or more transactions for AI parsing"
+                    style={styles.descriptionInput}
+                  />
+
+                  <Pressable
+                    onPress={handleMicPress}
+                    disabled={isParsing || isSaving}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isListening ? 'Stop voice input' : 'Start voice input'
+                    }
+                    accessibilityState={{ selected: isListening }}
+                    style={styles.micTouch}
+                  >
+                    <Animated.View
+                      style={[
+                        styles.micPulseRing,
+                        { backgroundColor: theme.colors.accent },
+                        pulseRingStyle,
+                      ]}
+                      pointerEvents="none"
+                    />
+                    {isListening ? (
+                      <LinearGradient
+                        colors={theme.gradients.aiSignature}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.micCircle}
+                      >
+                        <Square
+                          size={16}
+                          color="#FFFFFF"
+                          fill="#FFFFFF"
+                          strokeWidth={2}
+                        />
+                      </LinearGradient>
+                    ) : (
+                      <View
+                        style={[
+                          styles.micCircle,
+                          styles.micIdle,
+                          !isVoiceAvailable && styles.micUnavailable,
+                        ]}
+                      >
+                        <Mic
+                          size={20}
+                          color={theme.colors.textPrimary}
+                          strokeWidth={1.8}
+                        />
+                      </View>
+                    )}
+                  </Pressable>
+                </View>
+
+                {voiceError ? (
+                  <Text style={styles.voiceCaptionError}>{voiceError}</Text>
+                ) : (
+                  <Text style={styles.inputHint}>
+                    Add multiple items separated by commas, &quot;and&quot;, or
+                    new lines, e.g. &quot;chai 20 upi, auto 45 cash&quot;.
+                  </Text>
+                )}
 
                 {parseError ? (
                   <View style={styles.errorBox}>
@@ -1003,6 +1157,7 @@ function createStyles(theme: AppTheme) {
     },
     descriptionInput: {
       ...typography.body,
+      flex: 1,
       minHeight: 112,
       borderWidth: 1,
       borderColor: colors.border,
@@ -1012,6 +1167,55 @@ function createStyles(theme: AppTheme) {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
       textAlignVertical: 'top',
+    },
+    fieldLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: spacing.xs,
+    },
+    listeningLabel: {
+      ...typography.badge,
+      color: colors.accent,
+    },
+    inputWithMicRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    micTouch: {
+      width: layout.minTouchTarget,
+      height: layout.minTouchTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 2,
+    },
+    micPulseRing: {
+      position: 'absolute',
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+    },
+    micCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    micIdle: {
+      backgroundColor: colors.surfaceElevated,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    micUnavailable: {
+      opacity: 0.7,
+    },
+    voiceCaptionError: {
+      fontFamily: theme.fonts.medium,
+      fontSize: 12,
+      lineHeight: 16,
+      color: colors.warning,
     },
     inputHint: {
       ...typography.meta,
