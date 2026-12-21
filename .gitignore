@@ -45,3 +45,11 @@ example
 # generated native folders
 /ios
 /android
+
+# local AI agent configs & working specs
+.agents/
+.claude/
+.opencode/
+AGENTS.md
+skills-lock.json
+exp_trak_master_plan_mobile_first_ai_spec.md

@@ -1,7 +1,6 @@
 # Project Notes
 
 - **Repository:** `mahe-shG/EXP_TRAK`
-- **Master Spec:** [exp_trak_master_plan_mobile_first_ai_spec.md](./exp_trak_master_plan_mobile_first_ai_spec.md)
 - **Expo SDK Version:** `~58.1.4` (from `package.json`)
 - **Completed:** Phases 0–3.5
 - **Current phase:** Phase 10 (Lend Nudge: AI/offline reminder drafts with tone switching, editable preview, and native Share)

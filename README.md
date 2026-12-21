@@ -135,7 +135,7 @@ These invariants are enforced across the codebase and tests:
 | Visuals & Icons | `expo-blur`, `expo-linear-gradient`, `expo-haptics`, `lucide-react-native`, `@expo-google-fonts/plus-jakarta-sans` | `~58.0.7`, `~58.0.4`, `~58.0.8`, `^1.94.0`, `^0.4.2` |
 | Notifications | `expo-notifications` | `~58.1.12` |
 | Voice Input | `expo-speech-recognition` | `^58.2.0` |
-| Files & Backup | `expo-file-system`, `expo-document-picker`, `expo-sharing` | `~58.0.18`, `~58.0.5`, `~58.0.24` |
+| Files & Backup | `expo-file-system`, `expo-document-picker`, `expo-sharing`, `expo-clipboard` | `~58.0.18`, `~58.0.5`, `~58.0.24`, `~58.0.4` |
 | Security | `expo-secure-store`, `expo-local-authentication` | `~58.0.4`, `~58.0.3` |
 
 ---
@@ -207,7 +207,7 @@ EXP_TRAK/
 │   │   ├── notifications.ts          # Deterministic daily & due-date reminder scheduler
 │   │   └── security.ts               # Biometric / device credential helpers
 │   └── utils/
-│       ├── clipboard.ts              # Isolated clipboard wrapper (web + native fallback)
+│       ├── clipboard.ts              # expo-clipboard wrapper (with Web Clipboard API fallback)
 │       ├── dates.ts                  # Local YYYY-MM-DD helpers & strict parsing
 │       ├── money.ts                  # toPaise, formatINR, formatCompactINR (Unicode minus)
 │       ├── quickAdd.ts               # Quick Add draft normalization & default UPI logic
@@ -221,8 +221,7 @@ EXP_TRAK/
 │   ├── money.test.mjs
 │   └── quickAdd.test.mjs
 ├── scripts/
-│   ├── ts-test-loader.mjs            # TypeScript strip/resolve loader for Node test runner
-│   └── reset-project.js              # Default Expo template utility
+│   └── ts-test-loader.mjs            # TypeScript strip/resolve loader for Node test runner
 ├── assets/                           # App icons, splash screen, notification icon
 ├── docs/
 │   └── screenshots/                  # README app screenshots
@@ -231,7 +230,6 @@ EXP_TRAK/
 ├── eas.json                          # EAS Build profiles (preview builds installable APK)
 ├── metro.config.js                   # WASM + COEP/COOP support for expo-sqlite on web
 ├── PROJECT_NOTES.md                  # Concise engineering notes & locked rules
-├── exp_trak_master_plan_mobile_first_ai_spec.md
 ├── package.json
 └── tsconfig.json
 ```
@@ -338,13 +336,20 @@ After installing the APK on Android:
 
 ---
 
+## Privacy & Offline
+
+- **Zero backend & zero telemetry:** Your expenses, contacts, loans, and budgets stay strictly in one local SQLite file (`expenses.db`) on your device.
+- **BYOK AI keys stored securely:** Optional AI features call your configured OpenAI-compatible endpoint directly using an API key encrypted via `expo-secure-store` (Android Keystore). **Ask Ledger** sends your question and schema rules — never your raw database rows.
+- **Biometric / PIN App Lock:** Protect access on-device via `expo-local-authentication`.
+
+---
+
 ## Notes & Known Limitations
 
 - **Offline-first, no cloud sync:** All data lives in one local SQLite file (`expenses.db`). Use **Settings → Data & Backup** regularly to export JSON backups (or CSV for spreadsheets).
 - **Expo Go vs APK differences:**
   - **Voice Mic** (`expo-speech-recognition`) requires an APK / dev build.
   - **Android Notifications** skip native channel registration inside Expo Go to avoid a known `NullPointerException`; verify reminders in the installed APK.
-- **Clipboard helper:** `src/utils/clipboard.ts` isolates React Native's deprecated `Clipboard` fallback for native copy actions. Install `expo-clipboard` (`npx expo install expo-clipboard`) when you want to switch the native branch to `ExpoClipboard.setStringAsync`.
 - **Web target:** SQLite runs on web via WASM headers in `metro.config.js`, though `Alert.alert` confirmations are native-oriented (primary target is Android).
 - **Secrets & build artifacts:** `.env`, `.env*.local`, `*.apk`, `*.aab`, `*.jks`, and `credentials.json` are excluded via `.gitignore`.
 
@@ -353,7 +358,6 @@ After installing the APK on Android:
 ## Additional Documentation
 
 - [`PROJECT_NOTES.md`](PROJECT_NOTES.md) — Current phase status, locked rules, and package identity.
-- [`exp_trak_master_plan_mobile_first_ai_spec.md`](exp_trak_master_plan_mobile_first_ai_spec.md) — Full product & AI specification.
 
 ---
 

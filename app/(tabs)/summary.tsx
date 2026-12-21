@@ -71,9 +71,10 @@ const CATEGORY_INDEX: Readonly<Record<string, number>> =
     return acc;
   }, {});
 
-const TREND_BAR_WIDTH = 10;
-const TREND_BAR_GAP = 4;
-const TREND_SPACER_WIDTH = 4;
+const TREND_BAR_WIDTH = 11;
+const TREND_PAIR_GAP = 3;
+const TREND_MONTH_GAP = 14;
+const TREND_LABEL_WIDTH = 30;
 const TREND_Y_AXIS_WIDTH = 46;
 
 function lightHaptic(): void {
@@ -401,35 +402,28 @@ export default function SummaryScreen() {
   }, [trend]);
 
   // Cohesive Aurora bars: emerald = In (income), rose = Out (spent)
-  const trendChart = useMemo<{ data: barDataItem[]; labels: string[] }>(() => {
+  const trendChart = useMemo<barDataItem[]>(() => {
     const data: barDataItem[] = [];
-    const labels: string[] = [];
 
     trend.forEach((point, index) => {
       data.push({
         value: point.spent,
         frontColor: theme.colors.expense,
         barWidth: TREND_BAR_WIDTH,
+        spacing: TREND_PAIR_GAP,
+        label: formatShortMonth(point.month),
+        labelWidth: TREND_LABEL_WIDTH,
       });
-      labels.push(formatShortMonth(point.month), '');
 
       data.push({
         value: point.income,
         frontColor: theme.colors.income,
         barWidth: TREND_BAR_WIDTH,
+        spacing: index < trend.length - 1 ? TREND_MONTH_GAP : 0,
       });
-
-      if (index < trend.length - 1) {
-        data.push({
-          value: 0,
-          frontColor: 'transparent',
-          barWidth: TREND_SPACER_WIDTH,
-        });
-        labels.push('');
-      }
     });
 
-    return { data, labels };
+    return data;
   }, [trend, theme.colors.expense, theme.colors.income]);
 
   const bottomClearance = Math.max(insets.bottom, 16) + 112;
@@ -844,15 +838,15 @@ export default function SummaryScreen() {
                 ) : hasTrend ? (
                   <View style={styles.chartWrap}>
                     <BarChart
-                      data={trendChart.data}
-                      xAxisLabelTexts={trendChart.labels}
+                      data={trendChart}
                       height={176}
                       maxValue={trendMaxValue}
                       noOfSections={4}
                       barWidth={TREND_BAR_WIDTH}
-                      spacing={TREND_BAR_GAP}
-                      initialSpacing={8}
-                      endSpacing={8}
+                      spacing={TREND_MONTH_GAP}
+                      initialSpacing={10}
+                      endSpacing={10}
+                      xAxisTextNumberOfLines={1}
                       barBorderTopLeftRadius={4}
                       barBorderTopRightRadius={4}
                       rulesColor={theme.colors.border}
@@ -870,6 +864,7 @@ export default function SummaryScreen() {
                         fontFamily: theme.fonts.medium,
                         color: theme.colors.textSecondary,
                         fontSize: 11,
+                        textAlign: 'center',
                       }}
                       formatYLabel={formatTrendYAxisLabel}
                       disableScroll
