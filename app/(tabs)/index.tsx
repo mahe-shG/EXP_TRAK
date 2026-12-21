@@ -7,20 +7,25 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
   Moon,
   Plus,
+  ReceiptText,
   Search,
   Sparkles,
   Sun,
+  Trash2,
 } from 'lucide-react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   SectionList,
   StyleSheet,
@@ -29,12 +34,15 @@ import {
   View,
 } from 'react-native';
 import Animated, {
+  Extrapolation,
   FadeInDown,
   FadeOutUp,
+  interpolate,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withSpring,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -44,7 +52,7 @@ import {
   CategoryIconBadge,
   Chip,
   EmptyState,
-  GlassCard,
+  HomeHeroCard,
   ScreenContainer,
   Snackbar,
   useAppTheme,
@@ -56,6 +64,7 @@ import {
 import type { AppTheme } from '../../src/constants/theme';
 import { useAiQuickAdd } from '../../src/context/AiQuickAddContext';
 import {
+  deleteExpense,
   getMonthTotals,
   listExpenses,
   restoreExpense,
@@ -64,11 +73,18 @@ import {
   type MonthTotals,
 } from '../../src/db/expenses';
 import { getPendingTotals, type PendingTotals } from '../../src/db/lends';
+import { runRecurringCatchUp } from '../../src/db/recurring';
+import {
+  currentMonthISO,
+  parseISOStrict,
+  shiftMonthISO,
+} from '../../src/utils/dates';
 import { consumeLastDeletedExpense } from '../../src/utils/undo';
 
 interface ExpenseSection {
   title: string;
   date: string;
+  spentPaise: number;
   data: Expense[];
 }
 
@@ -125,6 +141,10 @@ function groupExpensesByDay(expenses: Expense[]): ExpenseSection[] {
   return Array.from(groups.entries()).map(([date, data]) => ({
     title: formatDayHeader(date),
     date,
+    spentPaise: data.reduce(
+      (sum, item) => (item.type === 'expense' ? sum + item.amount : sum),
+      0
+    ),
     data,
   }));
 }
@@ -158,9 +178,25 @@ const rowStyles = StyleSheet.create({
     gap: 6,
   },
   metaTag: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 1,
-    borderRadius: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  swipeContainer: {
+    overflow: 'hidden',
+  },
+  swipeDeleteWrap: {
+    width: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeDeleteBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
   },
   amount: {
@@ -168,16 +204,60 @@ const rowStyles = StyleSheet.create({
   },
 });
 
+function SwipeDeleteAction({
+  progress,
+  onPress,
+  label,
+}: {
+  progress: SharedValue<number>;
+  onPress: () => void;
+  label: string;
+}) {
+  const { theme } = useAppTheme();
+  const animStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      opacity: interpolate(p, [0, 0.25, 0.85], [0, 0, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(p, [0, 1], [24, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 1], [0.8, 1], Extrapolation.CLAMP) },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View style={[rowStyles.swipeDeleteWrap, animStyle]}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        style={({ pressed }) => [
+          rowStyles.swipeDeleteBtn,
+          {
+            backgroundColor: theme.colors.surfaceElevated,
+            borderColor: theme.colors.expense,
+            opacity: pressed ? 0.65 : 1,
+          },
+        ]}
+      >
+        <Trash2 size={18} color={theme.colors.expense} strokeWidth={1.9} />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 const ExpenseRow = React.memo(function ExpenseRow({
   item,
   index,
   isFirstInSection,
   onPress,
+  onDelete,
 }: {
   item: Expense;
   index: number;
   isFirstInSection: boolean;
   onPress: (id: number) => void;
+  onDelete: (item: Expense) => void;
 }) {
   const { theme } = useAppTheme();
   const reducedMotion = useReducedMotion();
@@ -190,20 +270,38 @@ const ExpenseRow = React.memo(function ExpenseRow({
     ? undefined
     : FadeInDown.duration(220).delay(Math.min(index, 6) * 24);
 
+  const renderRightActions = useCallback(
+    (progress: SharedValue<number>) => (
+      <SwipeDeleteAction
+        progress={progress}
+        onPress={() => onDelete(item)}
+        label={`Delete ${title}`}
+      />
+    ),
+    [item, onDelete, title]
+  );
+
   return (
     <Animated.View entering={entering}>
-      <Pressable
-        onPress={() => onPress(item.id)}
-        style={({ pressed }) => [
-          rowStyles.row,
-          !isFirstInSection && {
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.border,
-          },
-          pressed && rowStyles.rowPressed,
-        ]}
-        accessibilityRole="button"
+      <ReanimatedSwipeable
+        containerStyle={rowStyles.swipeContainer}
+        friction={2}
+        rightThreshold={40}
+        overshootRight={false}
+        renderRightActions={renderRightActions}
       >
+        <Pressable
+          onPress={() => onPress(item.id)}
+          style={({ pressed }) => [
+            rowStyles.row,
+            !isFirstInSection && {
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.border,
+            },
+            pressed && rowStyles.rowPressed,
+          ]}
+          accessibilityRole="button"
+        >
         <CategoryIconBadge category={item.category} size={40} iconSize={18} />
 
         <View style={rowStyles.rowCenter}>
@@ -245,7 +343,7 @@ const ExpenseRow = React.memo(function ExpenseRow({
                   <Text
                     style={[
                       theme.typography.badge,
-                      { color: theme.colors.textSecondary, fontSize: 10 },
+                      { color: theme.colors.textSecondary, fontSize: 11 },
                     ]}
                   >
                     {paymentMode}
@@ -262,7 +360,8 @@ const ExpenseRow = React.memo(function ExpenseRow({
           signed
           style={[rowStyles.amount, { fontFamily: theme.fonts.bold }]}
         />
-      </Pressable>
+        </Pressable>
+      </ReanimatedSwipeable>
     </Animated.View>
   );
 });
@@ -320,6 +419,8 @@ export default function HomeScreen() {
   const [pendingUndo, setPendingUndo] = useState<Expense | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthISO);
 
   const aiSavedTick = aiQuickAdd?.savedTick ?? 0;
   useEffect(() => {
@@ -328,9 +429,12 @@ export default function HomeScreen() {
     }
   }, [aiSavedTick]);
 
-  const now = new Date();
-  const currentMonth = format(now, 'yyyy-MM');
-  const currentMonthLabel = format(now, 'MMMM yyyy');
+  const currentMonth = currentMonthISO();
+  const isCurrentMonth = selectedMonth === currentMonth;
+  const selectedMonthDate = parseISOStrict(`${selectedMonth}-01`);
+  const selectedMonthLabel = selectedMonthDate
+    ? format(selectedMonthDate, 'MMMM yyyy')
+    : selectedMonth;
 
   const trimmedStart = startDate.trim();
   const trimmedEnd = endDate.trim();
@@ -396,7 +500,7 @@ export default function HomeScreen() {
         filters.endDate = trimmedEnd;
       }
     } else if (!hasDateRange) {
-      filters.month = currentMonth;
+      filters.month = selectedMonth;
     }
 
     if (selectedCategory !== 'All') {
@@ -414,7 +518,7 @@ export default function HomeScreen() {
           setError(null);
         }
 
-        const totalsPromise = getMonthTotals(db, currentMonth);
+        const totalsPromise = getMonthTotals(db, selectedMonth);
         const lentTotalsPromise = getPendingTotals(db);
         const shouldQueryExpenses = !hasDateRange || !dateFilterError;
         const expensesPromise = shouldQueryExpenses
@@ -455,7 +559,7 @@ export default function HomeScreen() {
   }, [
     db,
     refreshTick,
-    currentMonth,
+    selectedMonth,
     searchQuery,
     selectedCategory,
     trimmedStart,
@@ -473,6 +577,37 @@ export default function HomeScreen() {
     lightHaptic();
     setPrivacyMask(!privacyMask);
   }, [privacyMask, setPrivacyMask]);
+
+  const handlePrevMonth = useCallback(() => {
+    lightHaptic();
+    setSelectedMonth((prev) => shiftMonthISO(prev, -1));
+  }, []);
+
+  const handleNextMonth = useCallback(() => {
+    lightHaptic();
+    setSelectedMonth((prev) =>
+      prev < currentMonthISO() ? shiftMonthISO(prev, 1) : prev
+    );
+  }, []);
+
+  const handleJumpCurrentMonth = useCallback(() => {
+    lightHaptic();
+    setSelectedMonth(currentMonthISO());
+  }, []);
+
+  const handlePullRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    void (async () => {
+      try {
+        await runRecurringCatchUp(db);
+      } catch {
+        // Non-fatal: still refresh visible data.
+      } finally {
+        setRefreshTick((t) => t + 1);
+        setIsRefreshing(false);
+      }
+    })();
+  }, [db]);
 
   const handleRetry = useCallback(() => {
     setRefreshTick((t) => t + 1);
@@ -529,6 +664,33 @@ export default function HomeScreen() {
     router.push({ pathname: '/add-expense', params: { id: String(id) } });
   }, []);
 
+  const handleRowDelete = useCallback(
+    (item: Expense) => {
+      lightHaptic();
+      void (async () => {
+        try {
+          await deleteExpense(db, item.id);
+          if (undoTimerRef.current) {
+            clearTimeout(undoTimerRef.current);
+          }
+          setPendingUndo(item);
+          undoTimerRef.current = setTimeout(() => {
+            setPendingUndo(null);
+            undoTimerRef.current = null;
+          }, UNDO_TIMEOUT_MS);
+          setRefreshTick((t) => t + 1);
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Failed to delete transaction.'
+          );
+        }
+      })();
+    },
+    [db]
+  );
+
   const renderItem = useCallback(
     ({ item, index }: { item: Expense; index: number }) => (
       <ExpenseRow
@@ -536,15 +698,26 @@ export default function HomeScreen() {
         index={index}
         isFirstInSection={index === 0}
         onPress={handleRowPress}
+        onDelete={handleRowDelete}
       />
     ),
-    [handleRowPress]
+    [handleRowPress, handleRowDelete]
   );
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: ExpenseSection }) => (
       <View style={styles.sectionHeaderWrap}>
         <Text style={styles.sectionHeader}>{section.title}</Text>
+        {section.spentPaise > 0 ? (
+          <AmountText
+            paise={section.spentPaise}
+            tone="expense"
+            signed
+            compact
+            respectMask
+            style={styles.sectionDayTotal}
+          />
+        ) : null}
       </View>
     ),
     [styles]
@@ -553,9 +726,58 @@ export default function HomeScreen() {
   const listHeaderElement = useMemo(
     () => (
       <View>
-        {/* Minimal header */}
+        {/* Header with month switcher */}
         <View style={styles.headerRow}>
-          <Text style={styles.headerMonth}>{currentMonthLabel}</Text>
+          <View style={styles.monthSwitcher}>
+            <Pressable
+              onPress={handlePrevMonth}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Previous month"
+              style={({ pressed }) => [
+                styles.monthArrowBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <ChevronLeft
+                size={18}
+                color={theme.colors.textPrimary}
+                strokeWidth={2}
+              />
+            </Pressable>
+            <Pressable
+              onPress={!isCurrentMonth ? handleJumpCurrentMonth : undefined}
+              accessibilityRole={!isCurrentMonth ? 'button' : undefined}
+              accessibilityLabel={
+                !isCurrentMonth
+                  ? `${selectedMonthLabel}. Tap for current month`
+                  : selectedMonthLabel
+              }
+            >
+              <Text style={styles.headerMonth} numberOfLines={1}>
+                {selectedMonthLabel}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleNextMonth}
+              disabled={isCurrentMonth}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Next month"
+              accessibilityState={{ disabled: isCurrentMonth }}
+              style={({ pressed }) => [
+                styles.monthArrowBtn,
+                isCurrentMonth && { opacity: 0.28 },
+                pressed && !isCurrentMonth && styles.pressed,
+              ]}
+            >
+              <ChevronRight
+                size={18}
+                color={theme.colors.textPrimary}
+                strokeWidth={2}
+              />
+            </Pressable>
+          </View>
           <View style={styles.headerActions}>
             <Pressable
               onPress={handleToggleTheme}
@@ -609,58 +831,7 @@ export default function HomeScreen() {
         </View>
 
         {/* Hero Net Balance glass card */}
-        <Animated.View
-          entering={reducedMotion ? undefined : FadeInDown.duration(220)}
-        >
-          <GlassCard
-            blur
-            tintColors={theme.gradients.heroCard}
-            radius={theme.radii.card}
-            padding={theme.spacing.lg}
-            style={styles.heroCard}
-          >
-            <Text style={styles.balanceLabel}>NET BALANCE</Text>
-            <AmountText
-              paise={totals.balance}
-              tone={totals.balance < 0 ? 'expense' : 'neutral'}
-              respectMask
-              fit
-              style={styles.balanceValue}
-            />
-            <View style={styles.inOutRow}>
-              <View style={styles.statPillIn}>
-                <ArrowDownLeft
-                  size={14}
-                  color={theme.colors.income}
-                  strokeWidth={2.2}
-                />
-                <Text style={styles.inOutLabel}>IN</Text>
-                <AmountText
-                  paise={totals.income}
-                  tone="income"
-                  respectMask
-                  fit
-                  style={styles.inOutValue}
-                />
-              </View>
-              <View style={styles.statPillOut}>
-                <ArrowUpRight
-                  size={14}
-                  color={theme.colors.expense}
-                  strokeWidth={2.2}
-                />
-                <Text style={styles.inOutLabel}>OUT</Text>
-                <AmountText
-                  paise={totals.spent}
-                  tone="expense"
-                  respectMask
-                  fit
-                  style={styles.inOutValue}
-                />
-              </View>
-            </View>
-          </GlassCard>
-        </Animated.View>
+        <HomeHeroCard totals={totals} />
 
         {/* AI Quick Add command bar with 1.5px copper-to-patina-teal border */}
         <AnimatedPressable
@@ -860,7 +1031,11 @@ export default function HomeScreen() {
     ),
     [
       styles,
-      currentMonthLabel,
+      selectedMonthLabel,
+      isCurrentMonth,
+      handlePrevMonth,
+      handleNextMonth,
+      handleJumpCurrentMonth,
       handleToggleTheme,
       isDark,
       theme.colors.textPrimary,
@@ -919,6 +1094,13 @@ export default function HomeScreen() {
       <EmptyState
         style={styles.emptyState}
         title="No entries"
+        icon={
+          <ReceiptText
+            size={24}
+            color={theme.colors.textSecondary}
+            strokeWidth={1.75}
+          />
+        }
       />
     );
   }, [
@@ -955,6 +1137,22 @@ export default function HomeScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handlePullRefresh}
+            tintColor={theme.colors.textPrimary}
+            colors={[theme.colors.textPrimary]}
+            progressBackgroundColor={theme.colors.surfaceSolid}
+          />
+        }
+      />
+
+      {/* Subtle top status-bar fade so scrolled rows soften under system icons */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[theme.colors.bg, 'transparent']}
+        style={[styles.topFade, { height: Math.max(insets.top, 16) + 12 }]}
       />
 
       <Snackbar
@@ -1011,9 +1209,23 @@ function createStyles(theme: AppTheme) {
       justifyContent: 'space-between',
       minHeight: layout.minTouchTarget,
     },
+    monthSwitcher: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      flexShrink: 1,
+    },
+    monthArrowBtn: {
+      width: 34,
+      height: 40,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     headerMonth: {
       ...typography.title,
       color: colors.textPrimary,
+      fontSize: 20,
     },
     headerActions: {
       flexDirection: 'row',
@@ -1082,7 +1294,7 @@ function createStyles(theme: AppTheme) {
     inOutLabel: {
       ...typography.sectionLabel,
       color: colors.textSecondary,
-      fontSize: 10,
+      fontSize: 11,
     },
     inOutValue: {
       ...typography.meta,
@@ -1119,13 +1331,13 @@ function createStyles(theme: AppTheme) {
       fontSize: 14,
     },
     lentRow: {
-      minHeight: layout.minTouchTarget,
+      minHeight: 40,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
-      paddingVertical: spacing.sm,
+      paddingVertical: 6,
     },
     lentText: {
       ...typography.meta,
@@ -1137,7 +1349,7 @@ function createStyles(theme: AppTheme) {
       fontFamily: theme.fonts.semiBold,
     },
     filterSection: {
-      paddingTop: spacing.md,
+      paddingTop: spacing.sm,
       gap: spacing.sm,
     },
     searchRow: {
@@ -1217,7 +1429,10 @@ function createStyles(theme: AppTheme) {
       color: colors.danger,
     },
     sectionHeaderWrap: {
-      paddingTop: spacing.xl,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: spacing.md,
       paddingBottom: spacing.xs,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
@@ -1225,6 +1440,16 @@ function createStyles(theme: AppTheme) {
     sectionHeader: {
       ...typography.sectionLabel,
       color: colors.textSecondary,
+    },
+    sectionDayTotal: {
+      ...typography.meta,
+      fontFamily: theme.fonts.semiBold,
+    },
+    topFade: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
     },
     centerState: {
       flex: 1,

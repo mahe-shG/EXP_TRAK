@@ -9,7 +9,6 @@ import {
 } from 'react';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -17,6 +16,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,7 +93,27 @@ export function AskLedgerModal({
   const db = useSQLiteContext();
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const h = event.endCoordinates?.height;
+      setKeyboardHeight(typeof h === 'number' && Number.isFinite(h) ? h : 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const [question, setQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -243,38 +263,39 @@ export function AskLedgerModal({
     : 'neutral';
   const groupHeading = result ? getGroupHeading(result.spec.groupBy) : null;
 
+  const topOffset = insets.top + 12;
+  const maxCardHeight = Math.max(
+    220,
+    windowHeight -
+      topOffset -
+      (keyboardHeight > 0
+        ? keyboardHeight + 12
+        : Math.max(insets.bottom, 16) + 16)
+  );
+
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleClose}
     >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      <View
+        style={[
+          styles.overlay,
+          { paddingTop: topOffset, backgroundColor: theme.colors.scrim },
+        ]}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
-          onPress={handleClose}
-          accessibilityLabel="Close Ask My Ledger"
-        />
         <View
           style={[
             styles.sheet,
             {
               backgroundColor: theme.colors.surfaceSolid,
               borderColor: theme.colors.borderSpecular,
-              paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
+              maxHeight: maxCardHeight,
             },
           ]}
         >
-          <View
-            style={[
-              styles.sheetHandle,
-              { backgroundColor: theme.colors.borderSpecular },
-            ]}
-          />
           <ScrollView
             style={styles.sheetScroll}
             contentContainerStyle={styles.sheetContent}
@@ -410,7 +431,12 @@ export function AskLedgerModal({
             ) : null}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+        <Pressable
+          style={styles.backdrop}
+          onPress={handleClose}
+          accessibilityLabel="Close Ask Ledger"
+        />
+      </View>
     </Modal>
   );
 }
@@ -421,18 +447,23 @@ function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     overlay: {
       flex: 1,
-      justifyContent: 'flex-end',
+      justifyContent: 'flex-start',
+      paddingHorizontal: spacing.md,
     },
     backdrop: {
       flex: 1,
     },
     sheet: {
-      borderTopLeftRadius: 28,
-      borderTopRightRadius: 28,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderRadius: 24,
+      borderWidth: 1,
       paddingHorizontal: spacing.lg,
-      paddingTop: spacing.sm,
-      maxHeight: '88%',
+      paddingTop: spacing.md,
+      paddingBottom: spacing.lg,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.36,
+      shadowRadius: 24,
+      elevation: 16,
     },
     headerRow: {
       flexDirection: 'row',

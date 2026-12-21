@@ -13,7 +13,7 @@ export function toPaise(rupees: number): number {
  * Implemented manually so formatting is consistent regardless of Android Intl support.
  */
 export function formatINR(paise: number): string {
-  const sign = paise < 0 ? '-' : '';
+  const sign = paise < 0 ? '−' : '';
   const absPaise = Math.round(Math.abs(paise));
   const rupees = Math.floor(absPaise / 100);
   const remPaise = absPaise % 100;
@@ -44,7 +44,7 @@ export function formatCompactINR(paise: number): string {
   if (!Number.isFinite(paise)) {
     return '₹0';
   }
-  const sign = paise < 0 ? '-' : '';
+  const sign = paise < 0 ? '−' : '';
   const absRupees = Math.round(Math.abs(paise)) / 100;
 
   if (absRupees >= 1_00_00_000) {

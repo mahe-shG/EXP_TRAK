@@ -75,6 +75,10 @@ export interface PersonLendSummary {
   name: string;
   owedToMe: number; // integer paise
   owedByMe: number; // integer paise
+  /** Total original principal for pending lends (integer paise). */
+  pendingPrincipal: number;
+  /** Total already repaid across pending lends (integer paise). */
+  pendingPaid: number;
   netPending: number; // owedToMe - owedByMe (integer paise)
   pendingCount: number;
   hasOverdue: boolean;
@@ -457,6 +461,8 @@ export async function listLendsByPerson(
         name: row.name,
         owedToMe: 0,
         owedByMe: 0,
+        pendingPrincipal: 0,
+        pendingPaid: 0,
         netPending: 0,
         pendingCount: 0,
         hasOverdue: false,
@@ -468,6 +474,8 @@ export async function listLendsByPerson(
     if (row.status === 'pending') {
       const pending = Math.max(0, row.amount - row.paid_total);
       summary.pendingCount += 1;
+      summary.pendingPrincipal += row.amount;
+      summary.pendingPaid += Math.min(row.amount, row.paid_total);
 
       if (row.direction === 'lent') {
         summary.owedToMe += pending;

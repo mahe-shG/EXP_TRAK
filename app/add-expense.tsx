@@ -1,4 +1,3 @@
-import { format, isValid, parse, subDays } from 'date-fns';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -21,39 +20,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton, Chip, useAppTheme } from '../src/components';
 import { CATEGORIES_BY_TYPE } from '../src/constants/categories';
 import type { AppTheme } from '../src/constants/theme';
+import { listBudgets } from '../src/db/budgets';
 import {
   addExpense,
   deleteExpense,
+  getCategoryBreakdown,
   getExpenseById,
   updateExpense,
   type Expense,
   type ExpenseType,
   type PaymentMode,
 } from '../src/db/expenses';
-import { toPaise } from '../src/utils/money';
+import { isValidISODate, todayISO, yesterdayISO } from '../src/utils/dates';
+import { formatCompactINR, toPaise } from '../src/utils/money';
 import { setLastDeletedExpense } from '../src/utils/undo';
 
 const PAYMENT_MODES: { value: PaymentMode; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
   { value: 'upi', label: 'UPI' },
+  { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
 ];
-
-function getTodayIso(): string {
-  return format(new Date(), 'yyyy-MM-dd');
-}
-
-function getYesterdayIso(): string {
-  return format(subDays(new Date(), 1), 'yyyy-MM-dd');
-}
-
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const parsed = parse(value, 'yyyy-MM-dd', new Date());
-  return isValid(parsed) && format(parsed, 'yyyy-MM-dd') === value;
-}
 
 function paiseToInputString(paise: number): string {
   if (paise % 100 === 0) {
@@ -79,7 +65,7 @@ export default function AddExpenseScreen() {
   const [category, setCategory] = useState<string>(CATEGORIES_BY_TYPE.expense[0]);
   const [note, setNote] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode | null>('upi');
-  const [dateText, setDateText] = useState(getTodayIso);
+  const [dateText, setDateText] = useState(todayISO);
 
   const [loadedEntry, setLoadedEntry] = useState<Expense | null>(null);
   const [isRepeatMode, setIsRepeatMode] = useState(false);
@@ -87,11 +73,84 @@ export default function AddExpenseScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [budgetsMap, setBudgetsMap] = useState<Record<string, number>>({});
+  const [monthSpentMap, setMonthSpentMap] = useState<Record<string, number>>({});
 
-  const todayIso = useMemo(getTodayIso, []);
-  const yesterdayIso = useMemo(getYesterdayIso, []);
+  const todayIso = useMemo(todayISO, []);
+  const yesterdayIso = useMemo(yesterdayISO, []);
   const isEditing = isValidEditId && !isRepeatMode;
   const keyboardAppearance = isDark ? 'dark' : 'light';
+  const budgetMonth = isValidISODate(dateText.trim())
+    ? dateText.trim().slice(0, 7)
+    : todayIso.slice(0, 7);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const [nextBudgets, nextBreakdown] = await Promise.all([
+          listBudgets(db),
+          getCategoryBreakdown(db, budgetMonth),
+        ]);
+        if (!active) return;
+        setBudgetsMap(nextBudgets);
+        setMonthSpentMap(
+          Object.fromEntries(nextBreakdown.map((item) => [item.category, item.total]))
+        );
+      } catch {
+        // Non-fatal: budget alert cue is purely informational.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [db, budgetMonth]);
+
+  const budgetAlertCue = useMemo<{ text: string; isOver: boolean } | null>(() => {
+    if (type !== 'expense') return null;
+    const limit = budgetsMap[category];
+    if (!limit || limit <= 0) return null;
+
+    const cleaned = amountText.replace(/,/g, '').trim();
+    const enteredPaise =
+      /^\d+(\.\d{1,2})?$/.test(cleaned) ? toPaise(Number(cleaned)) : 0;
+
+    let baseSpent = monthSpentMap[category] ?? 0;
+    if (
+      isEditing &&
+      loadedEntry &&
+      loadedEntry.type === 'expense' &&
+      loadedEntry.category === category &&
+      loadedEntry.date.slice(0, 7) === budgetMonth
+    ) {
+      baseSpent = Math.max(0, baseSpent - loadedEntry.amount);
+    }
+
+    const projected = baseSpent + enteredPaise;
+    const pct = Math.round((projected * 100) / limit);
+    if (pct >= 100) {
+      return {
+        text: `${category} budget: ${pct}% (${formatCompactINR(projected)} / ${formatCompactINR(limit)})`,
+        isOver: true,
+      };
+    }
+    if (pct >= 80) {
+      return {
+        text: `${category} budget: ${pct}% (${formatCompactINR(projected)} / ${formatCompactINR(limit)})`,
+        isOver: false,
+      };
+    }
+    return null;
+  }, [
+    type,
+    budgetsMap,
+    category,
+    amountText,
+    monthSpentMap,
+    isEditing,
+    loadedEntry,
+    budgetMonth,
+  ]);
 
   useEffect(() => {
     if (!hasIdParam) {
@@ -189,7 +248,7 @@ export default function AddExpenseScreen() {
     }
 
     const trimmedDate = dateText.trim();
-    if (!isValidIsoDate(trimmedDate)) {
+    if (!isValidISODate(trimmedDate)) {
       setFormError('Enter a valid date in YYYY-MM-DD format.');
       return;
     }
@@ -227,7 +286,7 @@ export default function AddExpenseScreen() {
       setType(loadedEntry.type);
       setCategory(loadedEntry.category);
       setNote(loadedEntry.note ?? '');
-      setPaymentMode(loadedEntry.payment_mode);
+      setPaymentMode(loadedEntry.payment_mode ?? 'upi');
     }
     setDateText(todayIso);
     setFormError(null);
@@ -396,24 +455,26 @@ export default function AddExpenseScreen() {
             </Pressable>
           </View>
 
-          <Text style={styles.label}>AMOUNT (₹)</Text>
-          <View style={styles.amountInputWrap}>
-            <Text style={styles.currencyPrefix}>₹</Text>
-            <TextInput
-              value={amountText}
-              onChangeText={(text) => {
-                setAmountText(text);
-                if (formError) setFormError(null);
-              }}
-              placeholder="0.00"
-              placeholderTextColor={theme.colors.textMuted}
-              selectionColor={theme.colors.accent}
-              cursorColor={theme.colors.accent}
-              keyboardAppearance={keyboardAppearance}
-              keyboardType="decimal-pad"
-              style={styles.amountInput}
-              editable={!isSubmitting}
-            />
+          <View style={styles.heroAmountBlock}>
+            <Text style={styles.heroAmountLabel}>AMOUNT</Text>
+            <View style={styles.amountInputWrap}>
+              <Text style={styles.currencyPrefix}>₹</Text>
+              <TextInput
+                value={amountText}
+                onChangeText={(text) => {
+                  setAmountText(text);
+                  if (formError) setFormError(null);
+                }}
+                placeholder="0"
+                placeholderTextColor={theme.colors.textMuted}
+                selectionColor={theme.colors.accent}
+                cursorColor={theme.colors.accent}
+                keyboardAppearance={keyboardAppearance}
+                keyboardType="decimal-pad"
+                style={styles.amountInput}
+                editable={!isSubmitting}
+              />
+            </View>
           </View>
 
           <Text style={styles.label}>CATEGORY</Text>
@@ -540,6 +601,32 @@ export default function AddExpenseScreen() {
             style={styles.textInput}
             editable={!isSubmitting}
           />
+
+          {budgetAlertCue ? (
+            <View
+              style={[
+                styles.budgetCueBox,
+                {
+                  borderColor: budgetAlertCue.isOver
+                    ? theme.colors.expense
+                    : theme.colors.warning,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.budgetCueText,
+                  {
+                    color: budgetAlertCue.isOver
+                      ? theme.colors.expense
+                      : theme.colors.warning,
+                  },
+                ]}
+              >
+                {budgetAlertCue.text}
+              </Text>
+            </View>
+          ) : null}
 
           {formError ? (
             <View style={styles.errorBox}>
@@ -673,29 +760,39 @@ function createStyles(theme: AppTheme) {
       marginTop: spacing.lg,
       marginBottom: spacing.sm,
     },
+    heroAmountBlock: {
+      alignItems: 'center',
+      paddingVertical: spacing.lg,
+      gap: spacing.xs,
+    },
+    heroAmountLabel: {
+      ...typography.sectionLabel,
+      color: colors.textSecondary,
+    },
     amountInputWrap: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.control,
+      justifyContent: 'center',
+      minHeight: 68,
       paddingHorizontal: spacing.md,
-      minHeight: 60,
     },
     currencyPrefix: {
-      ...typography.title,
-      color: colors.textSecondary,
-      marginRight: spacing.sm,
+      fontSize: 30,
+      lineHeight: 38,
+      color: colors.textMuted,
+      marginRight: 6,
+      fontFamily: theme.fonts.semiBold,
     },
     amountInput: {
-      flex: 1,
-      ...typography.title,
       ...typography.numeric,
-      fontSize: 26,
-      lineHeight: 32,
+      fontFamily: theme.fonts.bold,
+      fontSize: 44,
+      lineHeight: 52,
+      letterSpacing: -1.5,
+      minWidth: 110,
+      textAlign: 'center',
       color: colors.textPrimary,
-      paddingVertical: spacing.sm,
+      paddingVertical: spacing.xs,
     },
     chipGrid: {
       flexDirection: 'row',
@@ -754,6 +851,17 @@ function createStyles(theme: AppTheme) {
       minHeight: layout.minTouchTarget,
       ...typography.body,
       color: colors.textPrimary,
+    },
+    budgetCueBox: {
+      marginTop: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radii.control,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+    },
+    budgetCueText: {
+      ...typography.badge,
     },
     errorBox: {
       marginTop: spacing.lg,

@@ -39,8 +39,8 @@ import { todayISO } from '../src/utils/dates';
 import { toPaise } from '../src/utils/money';
 
 const PAYMENT_MODES: { value: PaymentMode; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
   { value: 'upi', label: 'UPI' },
+  { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
 ];
 

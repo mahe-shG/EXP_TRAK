@@ -7,7 +7,8 @@ export type SettingKey =
   | 'reminder_time'
   | 'app_lock_enabled'
   | 'ai_endpoint'
-  | 'ai_model';
+  | 'ai_model'
+  | 'last_backup_at';
 
 export const SETTING_KEYS = {
   THEME_MODE: 'theme_mode',
@@ -17,6 +18,7 @@ export const SETTING_KEYS = {
   APP_LOCK_ENABLED: 'app_lock_enabled',
   AI_ENDPOINT: 'ai_endpoint',
   AI_MODEL: 'ai_model',
+  LAST_BACKUP_AT: 'last_backup_at',
 } as const satisfies Record<string, SettingKey>;
 
 export async function getSetting(

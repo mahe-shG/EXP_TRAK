@@ -261,43 +261,44 @@ export default function AddLendScreen() {
         </Pressable>
       </View>
 
-      <Text style={[typography.meta, styles.label, { color: theme.colors.textSecondary }]}>
-        Amount (₹)
-      </Text>
-      <View
-        style={[
-          styles.amountWrap,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
-          },
-        ]}
-      >
+      <View style={styles.heroAmountBlock}>
         <Text
           style={[
-            typography.title,
-            { color: theme.colors.textSecondary, marginRight: spacing.sm },
+            typography.sectionLabel,
+            { color: theme.colors.textSecondary },
           ]}
         >
-          ₹
+          AMOUNT
         </Text>
-        <TextInput
-          value={amountText}
-          onChangeText={(text) => {
-            setAmountText(text);
-            if (error) setError(null);
-          }}
-          placeholder="0.00"
-          placeholderTextColor={theme.colors.textSecondary}
-          keyboardType="decimal-pad"
-          editable={!isSaving}
-          style={[
-            typography.title,
-            typography.numeric,
-            styles.amountInput,
-            { color: theme.colors.textPrimary },
-          ]}
-        />
+        <View style={styles.amountWrap}>
+          <Text
+            style={[
+              styles.heroCurrency,
+              { color: theme.colors.textMuted },
+            ]}
+          >
+            ₹
+          </Text>
+          <TextInput
+            value={amountText}
+            onChangeText={(text) => {
+              setAmountText(text);
+              if (error) setError(null);
+            }}
+            placeholder="0"
+            placeholderTextColor={theme.colors.textMuted}
+            keyboardType="decimal-pad"
+            editable={!isSaving}
+            style={[
+              typography.numeric,
+              styles.amountInput,
+              {
+                color: theme.colors.textPrimary,
+                fontFamily: theme.fonts.bold,
+              },
+            ]}
+          />
+        </View>
       </View>
 
       <Text style={[typography.meta, styles.label, { color: theme.colors.textSecondary }]}>
@@ -495,17 +496,31 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
     fontWeight: '600',
   },
+  heroAmountBlock: {
+    alignItems: 'center',
+    paddingVertical: spacing.lg,
+    gap: spacing.xs,
+  },
   amountWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    borderWidth: 1,
-    borderRadius: radii.control,
+    justifyContent: 'center',
+    minHeight: 68,
     paddingHorizontal: spacing.md,
   },
+  heroCurrency: {
+    fontSize: 30,
+    lineHeight: 38,
+    marginRight: 6,
+    fontWeight: '600',
+  },
   amountInput: {
-    flex: 1,
-    paddingVertical: spacing.sm,
+    fontSize: 44,
+    lineHeight: 52,
+    letterSpacing: -1.5,
+    minWidth: 110,
+    textAlign: 'center',
+    paddingVertical: spacing.xs,
   },
   textInput: {
     minHeight: layout.minTouchTarget,

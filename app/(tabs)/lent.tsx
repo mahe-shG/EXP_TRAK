@@ -2,15 +2,17 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Plus } from 'lucide-react-native';
+import { Plus, Search, Users, X } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Platform,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Animated, {
@@ -30,13 +32,21 @@ import {
   useAppTheme,
 } from '../../src/components';
 import { layout, radii, spacing } from '../../src/constants/theme';
+import { differenceInCalendarDays } from 'date-fns';
 import {
   getPendingTotals,
+  getPersonLedger,
   listLendsByPerson,
   type PendingTotals,
   type PersonLendSummary,
 } from '../../src/db/lends';
-import { formatDisplayDate } from '../../src/utils/dates';
+import { LendNudgeModal } from '../../src/components/LendNudgeModal';
+import type { LendNudgeInput } from '../../src/services/ai';
+import {
+  formatDisplayDate,
+  parseISOStrict,
+  todayISO,
+} from '../../src/utils/dates';
 
 type LentFilter = 'lent' | 'borrowed' | 'settled';
 
@@ -75,11 +85,15 @@ const PersonRow = React.memo(function PersonRow({
   index,
   isFirst,
   onPress,
+  onNudge,
+  onSettle,
 }: {
   item: PersonLendSummary;
   index: number;
   isFirst: boolean;
   onPress: (personId: number) => void;
+  onNudge: (item: PersonLendSummary) => void;
+  onSettle: (personId: number) => void;
 }) {
   const { theme } = useAppTheme();
   const reducedMotion = useReducedMotion();
@@ -87,6 +101,11 @@ const PersonRow = React.memo(function PersonRow({
   const isSettled = item.pendingCount === 0;
   const isOwedToMe = item.netPending > 0;
   const isOwedByMe = item.netPending < 0;
+  const hasPartialRepayment =
+    !isSettled && item.pendingPaid > 0 && item.pendingPrincipal > 0;
+  const repaidRatio = hasPartialRepayment
+    ? item.pendingPaid / item.pendingPrincipal
+    : 0;
 
   let tone: 'income' | 'expense' | 'neutral' = 'neutral';
   if (isOwedToMe) tone = 'income';
@@ -171,7 +190,7 @@ const PersonRow = React.memo(function PersonRow({
                   <Text
                     style={[
                       theme.typography.badge,
-                      { color: theme.colors.danger, fontSize: 10 },
+                      { color: theme.colors.danger, fontSize: 11 },
                     ]}
                   >
                     OVERDUE
@@ -198,20 +217,23 @@ const PersonRow = React.memo(function PersonRow({
           />
         </View>
 
-        {isSettled ? (
+        {hasPartialRepayment ? (
           <ProgressBar
-            ratio={1}
+            ratio={repaidRatio}
             height={5}
             tone="income"
             style={styles.progress}
-            accessibilityLabel="Settled"
+            accessibilityLabel={`${Math.round(repaidRatio * 100)}% repaid`}
           />
-        ) : (
+        ) : null}
+
+        {!isSettled ? (
           <View style={styles.actionRow}>
             {isOwedToMe ? (
               <Pressable
-                onPress={() => onPress(item.personId)}
+                onPress={() => onNudge(item)}
                 accessibilityRole="button"
+                accessibilityLabel={`Draft reminder for ${item.name}`}
                 hitSlop={{ top: 6, bottom: 6 }}
                 style={[
                   styles.smallBtn,
@@ -232,8 +254,9 @@ const PersonRow = React.memo(function PersonRow({
               </Pressable>
             ) : null}
             <Pressable
-              onPress={() => onPress(item.personId)}
+              onPress={() => onSettle(item.personId)}
               accessibilityRole="button"
+              accessibilityLabel={`Settle loan with ${item.name}`}
               hitSlop={{ top: 6, bottom: 6 }}
               style={[
                 styles.smallBtn,
@@ -253,7 +276,7 @@ const PersonRow = React.memo(function PersonRow({
               </Text>
             </Pressable>
           </View>
-        )}
+        ) : null}
       </Pressable>
     </Animated.View>
   );
@@ -271,6 +294,9 @@ export default function LentScreen() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [nudgeTarget, setNudgeTarget] = useState<LendNudgeInput | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -294,7 +320,10 @@ export default function LentScreen() {
             );
           }
         } finally {
-          if (active) setHasLoaded(true);
+          if (active) {
+            setHasLoaded(true);
+            setIsRefreshing(false);
+          }
         }
       })();
 
@@ -305,14 +334,28 @@ export default function LentScreen() {
   );
 
   const filteredPeople = useMemo(() => {
-    if (filter === 'lent') {
-      return people.filter((p) => p.pendingCount > 0 && p.owedToMe > 0);
-    }
-    if (filter === 'borrowed') {
-      return people.filter((p) => p.pendingCount > 0 && p.owedByMe > 0);
-    }
-    return people.filter((p) => p.pendingCount === 0);
-  }, [people, filter]);
+    const q = searchQuery.trim().toLowerCase();
+    return people.filter((p) => {
+      if (filter === 'lent' && !(p.pendingCount > 0 && p.owedToMe > 0)) {
+        return false;
+      }
+      if (filter === 'borrowed' && !(p.pendingCount > 0 && p.owedByMe > 0)) {
+        return false;
+      }
+      if (filter === 'settled' && p.pendingCount !== 0) {
+        return false;
+      }
+      if (q && !p.name.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [people, filter, searchQuery]);
+
+  const handlePullRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   const handleFilterChange = useCallback((next: LentFilter) => {
     lightHaptic();
@@ -326,6 +369,66 @@ export default function LentScreen() {
       params: { id: String(personId) },
     });
   }, []);
+
+  const handleSettlePress = useCallback((personId: number) => {
+    lightHaptic();
+    router.navigate({
+      pathname: '/person/[id]',
+      params: { id: String(personId), openSettle: '1' },
+    });
+  }, []);
+
+  const handleNudgePress = useCallback(
+    (item: PersonLendSummary) => {
+      lightHaptic();
+      const today = parseISOStrict(todayISO());
+      void (async () => {
+        try {
+          const ledger = await getPersonLedger(db, item.personId);
+          const pendingLent = ledger?.lends.find(
+            (l) =>
+              l.direction === 'lent' &&
+              l.status === 'pending' &&
+              l.pendingAmount > 0
+          );
+          if (pendingLent) {
+            const parsedDue = pendingLent.due_date
+              ? parseISOStrict(pendingLent.due_date)
+              : null;
+            const daysOverdue =
+              parsedDue && today
+                ? Math.max(0, differenceInCalendarDays(today, parsedDue))
+                : 0;
+            setNudgeTarget({
+              personName: item.name,
+              remainingPaise: pendingLent.pendingAmount,
+              dueDate: pendingLent.due_date,
+              daysOverdue,
+              note: pendingLent.note,
+            });
+            return;
+          }
+        } catch {
+          // Fall back to summary row values if ledger fetch fails.
+        }
+        const parsedDue = item.earliestDueDate
+          ? parseISOStrict(item.earliestDueDate)
+          : null;
+        const daysOverdue =
+          parsedDue && today
+            ? Math.max(0, differenceInCalendarDays(today, parsedDue))
+            : 0;
+        setNudgeTarget({
+          personName: item.name,
+          remainingPaise: item.owedToMe,
+          dueDate: item.earliestDueDate,
+          daysOverdue,
+          note: null,
+        });
+      })();
+    },
+    [db]
+  );
 
   const handleAddPress = useCallback(() => {
     lightHaptic();
@@ -344,9 +447,11 @@ export default function LentScreen() {
         index={index}
         isFirst={index === 0}
         onPress={handlePersonPress}
+        onNudge={handleNudgePress}
+        onSettle={handleSettlePress}
       />
     ),
-    [handlePersonPress]
+    [handlePersonPress, handleNudgePress, handleSettlePress]
   );
 
   const listHeader = useMemo(
@@ -420,6 +525,50 @@ export default function LentScreen() {
           value={filter}
           onChange={handleFilterChange}
         />
+
+        {/* Quick search */}
+        <View
+          style={[
+            styles.searchWrap,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <Search
+            size={16}
+            color={theme.colors.textMuted}
+            strokeWidth={1.8}
+          />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search people"
+            placeholderTextColor={theme.colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[
+              theme.typography.body,
+              styles.searchInput,
+              { color: theme.colors.textPrimary },
+            ]}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <X
+                size={16}
+                color={theme.colors.textSecondary}
+                strokeWidth={2}
+              />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
     ),
     [
@@ -427,6 +576,7 @@ export default function LentScreen() {
       totals,
       filter,
       handleFilterChange,
+      searchQuery,
       theme.colors,
       theme.fonts,
       theme.typography,
@@ -465,8 +615,19 @@ export default function LentScreen() {
           title="No pending loans"
           actionLabel="Add Lend"
           onAction={handleAddPress}
+          icon={
+            <Users
+              size={24}
+              color={theme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
+          }
         />
       );
+    }
+
+    if (searchQuery.trim().length > 0) {
+      return <EmptyState title="No matches" />;
     }
 
     const emptyTitles: Record<LentFilter, string> = {
@@ -476,7 +637,7 @@ export default function LentScreen() {
     };
 
     return <EmptyState title={emptyTitles[filter]} />;
-  }, [hasLoaded, error, people.length, filter, theme, handleAddPress]);
+  }, [hasLoaded, error, people.length, searchQuery, filter, theme, handleAddPress]);
 
   return (
     <ScreenContainer transparent edges={['left', 'right']}>
@@ -491,6 +652,16 @@ export default function LentScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 150 },
         ]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handlePullRefresh}
+            tintColor={theme.colors.textPrimary}
+            colors={[theme.colors.textPrimary]}
+            progressBackgroundColor={theme.colors.surfaceSolid}
+          />
+        }
       />
 
       <AnimatedPressable
@@ -523,6 +694,12 @@ export default function LentScreen() {
           Add
         </Text>
       </AnimatedPressable>
+
+      <LendNudgeModal
+        visible={nudgeTarget !== null}
+        target={nudgeTarget}
+        onRequestClose={() => setNudgeTarget(null)}
+      />
     </ScreenContainer>
   );
 }
@@ -617,8 +794,8 @@ const styles = StyleSheet.create({
   },
   smallBtn: {
     minHeight: 36,
-    minWidth: 72,
-    paddingHorizontal: spacing.md,
+    minWidth: 78,
+    paddingHorizontal: spacing.lg,
     borderRadius: radii.pill,
     borderWidth: 1,
     alignItems: 'center',
@@ -631,6 +808,19 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     minWidth: 120,
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radii.control,
+    paddingHorizontal: spacing.md,
+    minHeight: layout.minTouchTarget,
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: spacing.sm,
   },
   fabAnchor: {
     position: 'absolute',

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { useEffect, useState, type ComponentProps } from 'react';
 import {
+  Keyboard,
   Platform,
   Pressable,
   StyleSheet,
@@ -76,6 +77,24 @@ export function FloatingTabBar({
   const blurCtx = useBlurTarget();
   const reducedMotion = useReducedMotion();
   const [groupWidth, setGroupWidth] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const activeRouteName = state.routes[state.index]?.name ?? 'index';
   const activeLogicalIdx = Math.max(
@@ -193,8 +212,11 @@ export function FloatingTabBar({
 
   return (
     <View
-      pointerEvents="box-none"
-      style={[styles.wrapper, { bottom: bottomOffset }]}
+      pointerEvents={keyboardVisible ? 'none' : 'box-none'}
+      style={[
+        styles.wrapper,
+        { bottom: bottomOffset, opacity: keyboardVisible ? 0 : 1 },
+      ]}
     >
       <View
         style={[
@@ -381,8 +403,8 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   tabLabel: {
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     letterSpacing: 0.1,
   },
   aiFabAnchor: {

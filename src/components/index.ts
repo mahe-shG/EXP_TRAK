@@ -23,6 +23,12 @@ export type {
 export { FloatingTabBar } from './FloatingTabBar';
 export type { FloatingTabBarProps } from './FloatingTabBar';
 
+export { HomeHeroCard } from './HomeHeroCard';
+export type { HomeHeroCardProps } from './HomeHeroCard';
+
+export { SummaryBudgetSheet } from './SummaryBudgetSheet';
+export type { SummaryBudgetSheetProps } from './SummaryBudgetSheet';
+
 export { Card } from './Card';
 export type { CardProps } from './Card';
 

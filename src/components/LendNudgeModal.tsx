@@ -9,8 +9,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
-  Clipboard,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -19,6 +18,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +29,7 @@ import {
   type LendNudgeInput,
   type LendNudgeTone,
 } from '../services/ai';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { formatDisplayDate, isOverdue } from '../utils/dates';
 import { AmountText } from './AmountText';
 import { AppButton } from './AppButton';
@@ -84,7 +85,27 @@ export function LendNudgeModal({
   const db = useSQLiteContext();
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const h = event.endCoordinates?.height;
+      setKeyboardHeight(typeof h === 'number' && Number.isFinite(h) ? h : 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const [tone, setTone] = useState<LendNudgeTone>(DEFAULT_TONE);
   const [message, setMessage] = useState('');
@@ -201,53 +222,56 @@ export function LendNudgeModal({
       setError('Draft a reminder message before copying.');
       return;
     }
-    try {
-      Clipboard.setString(trimmed);
-      setError(null);
-      setCopied(true);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Could not copy the message.'
-      );
-    }
+    void (async () => {
+      try {
+        await copyTextToClipboard(trimmed);
+        setError(null);
+        setCopied(true);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Could not copy the message.'
+        );
+      }
+    })();
   }, [message]);
 
   const overdue = isTargetOverdue(target);
   const dueDate = target?.dueDate?.trim() || null;
   const canActOnMessage = !isLoading && message.trim().length > 0;
 
+  const topOffset = insets.top + 12;
+  const maxCardHeight = Math.max(
+    220,
+    windowHeight -
+      topOffset -
+      (keyboardHeight > 0
+        ? keyboardHeight + 12
+        : Math.max(insets.bottom, 16) + 16)
+  );
+
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleClose}
     >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      <View
+        style={[
+          styles.overlay,
+          { paddingTop: topOffset, backgroundColor: theme.colors.scrim },
+        ]}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
-          onPress={handleClose}
-          accessibilityLabel="Close lend nudge"
-        />
         <View
           style={[
             styles.sheet,
             {
               backgroundColor: theme.colors.surfaceSolid,
               borderColor: theme.colors.borderSpecular,
-              paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
+              maxHeight: maxCardHeight,
             },
           ]}
         >
-          <View
-            style={[
-              styles.sheetHandle,
-              { backgroundColor: theme.colors.borderSpecular },
-            ]}
-          />
           <ScrollView
             style={styles.sheetScroll}
             contentContainerStyle={styles.sheetContent}
@@ -414,13 +438,14 @@ export function LendNudgeModal({
               <Text style={styles.copiedText}>Copied to clipboard</Text>
             ) : null}
 
-            <Text style={styles.footerHint}>
-              Only this lend&apos;s context is sent to AI. If AI is
-              unavailable, an offline template is used.
-            </Text>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+        <Pressable
+          style={styles.backdrop}
+          onPress={handleClose}
+          accessibilityLabel="Close lend nudge"
+        />
+      </View>
     </Modal>
   );
 }
@@ -431,18 +456,23 @@ function createStyles(theme: AppTheme) {
   return StyleSheet.create({
     overlay: {
       flex: 1,
-      justifyContent: 'flex-end',
+      justifyContent: 'flex-start',
+      paddingHorizontal: spacing.md,
     },
     backdrop: {
       flex: 1,
     },
     sheet: {
-      borderTopLeftRadius: 28,
-      borderTopRightRadius: 28,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderRadius: 24,
+      borderWidth: 1,
       paddingHorizontal: spacing.lg,
-      paddingTop: spacing.sm,
-      maxHeight: '88%',
+      paddingTop: spacing.md,
+      paddingBottom: spacing.lg,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.36,
+      shadowRadius: 24,
+      elevation: 16,
     },
     titleRow: {
       flexDirection: 'row',

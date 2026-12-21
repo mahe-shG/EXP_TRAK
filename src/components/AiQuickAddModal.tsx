@@ -7,12 +7,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
 } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
@@ -69,19 +70,15 @@ export interface AiQuickAddModalProps {
   inline?: boolean;
 }
 
-interface EditableItem {
-  key: string;
-  position: number;
-  selected: boolean;
-  type: QuickEntryType;
-  amountText: string;
-  category: string;
-  paymentMode: QuickEntryPaymentMode | null;
-  personName: string;
-  date: string;
-  note: string;
-  original: ParsedQuickEntry;
-}
+import {
+  categoriesForQuickAddType as categoriesForType,
+  computeEditedFields,
+  formatQuickAddError as formatParseError,
+  isLoanType,
+  prepareSelectedItems,
+  toEditableItem,
+  type QuickAddEditableItem as EditableItem,
+} from '../utils/quickAdd';
 
 interface PendingParse {
   logId: number | null;
@@ -89,21 +86,6 @@ interface PendingParse {
   latencyMs: number;
   items: ParsedQuickEntry[];
 }
-
-interface PreparedItem {
-  item: EditableItem;
-  amountPaise: number;
-  date: string;
-  note: string | null;
-  personName: string | null;
-  category: string;
-  isLoan: boolean;
-}
-
-type LoggedOutcomeStatus =
-  | 'confirmed_unedited'
-  | 'confirmed_edited'
-  | 'cancelled';
 
 const QUICK_ADD_PLACEHOLDER = 'Type or speak…';
 
@@ -118,25 +100,16 @@ const PAYMENT_MODE_OPTIONS: readonly {
   value: QuickEntryPaymentMode | null;
   label: string;
 }[] = [
-  { value: null, label: 'None' },
-  { value: 'cash', label: 'Cash' },
   { value: 'upi', label: 'UPI' },
+  { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
+  { value: null, label: 'None' },
 ];
 
-function isLoanType(type: QuickEntryType): type is 'lent' | 'borrowed' {
-  return type === 'lent' || type === 'borrowed';
-}
-
-function categoriesForType(type: QuickEntryType): readonly string[] {
-  if (type === 'income') {
-    return INCOME_CATEGORIES;
-  }
-  if (type === 'expense') {
-    return EXPENSE_CATEGORIES;
-  }
-  return ['Other'];
-}
+type LoggedOutcomeStatus =
+  | 'confirmed_unedited'
+  | 'confirmed_edited'
+  | 'cancelled';
 
 function getTypeTone(theme: AppTheme, type: QuickEntryType): string {
   switch (type) {
@@ -149,145 +122,6 @@ function getTypeTone(theme: AppTheme, type: QuickEntryType): string {
     default:
       return theme.colors.expense;
   }
-}
-
-function paiseToAmountText(paise: number): string {
-  if (paise % 100 === 0) {
-    return String(paise / 100);
-  }
-  return (paise / 100).toFixed(2);
-}
-
-function toEditableItem(parsed: ParsedQuickEntry, index: number): EditableItem {
-  return {
-    key: `item-${index}`,
-    position: index + 1,
-    selected: true,
-    type: parsed.type,
-    amountText: paiseToAmountText(parsed.amountPaise),
-    category: parsed.category,
-    paymentMode: parsed.paymentMode,
-    personName: parsed.personName ?? '',
-    date: parsed.date,
-    note: parsed.note ?? '',
-    original: parsed,
-  };
-}
-
-function normalizeOptional(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function formatParseError(message: string): string {
-  if (message === 'No API key saved. Add one in Settings.') {
-    return 'No API key configured. Add your key in Settings → AI Assistant.';
-  }
-  return message;
-}
-
-function computeEditedFields(
-  item: EditableItem,
-  prepared: PreparedItem
-): string[] {
-  const edited: string[] = [];
-
-  if (prepared.amountPaise !== item.original.amountPaise) {
-    edited.push('amount');
-  }
-
-  if (prepared.isLoan) {
-    if (prepared.personName !== item.original.personName) {
-      edited.push('personName');
-    }
-  } else {
-    if (prepared.category !== item.original.category) {
-      edited.push('category');
-    }
-    if (item.paymentMode !== item.original.paymentMode) {
-      edited.push('paymentMode');
-    }
-  }
-
-  if (prepared.date !== item.original.date) {
-    edited.push('date');
-  }
-  if (prepared.note !== item.original.note) {
-    edited.push('note');
-  }
-
-  return edited;
-}
-
-function prepareSelectedItems(
-  items: EditableItem[]
-): { prepared: PreparedItem[]; error: string | null } {
-  const selected = items.filter((item) => item.selected);
-  if (selected.length === 0) {
-    return { prepared: [], error: 'Select at least one entry to save.' };
-  }
-
-  const prepared: PreparedItem[] = [];
-
-  for (const item of selected) {
-    const cleanedAmount = item.amountText.replace(/,/g, '').trim();
-    if (!cleanedAmount) {
-      return {
-        prepared: [],
-        error: `Entry ${item.position}: enter an amount.`,
-      };
-    }
-    if (!/^\d+(\.\d{1,2})?$/.test(cleanedAmount)) {
-      return {
-        prepared: [],
-        error: `Entry ${item.position}: enter a valid amount in rupees (up to 2 decimal places).`,
-      };
-    }
-
-    const amountPaise = toPaise(Number(cleanedAmount));
-    if (amountPaise <= 0) {
-      return {
-        prepared: [],
-        error: `Entry ${item.position}: amount must be greater than zero.`,
-      };
-    }
-
-    const date = item.date.trim();
-    if (!isValidISODate(date)) {
-      return {
-        prepared: [],
-        error: `Entry ${item.position}: enter a valid date in YYYY-MM-DD format.`,
-      };
-    }
-
-    const isLoan = isLoanType(item.type);
-    const personName = normalizeOptional(item.personName);
-    if (isLoan && !personName) {
-      return {
-        prepared: [],
-        error: `Entry ${item.position}: enter the person name for this lend/borrow.`,
-      };
-    }
-
-    const categoryOptions = categoriesForType(item.type);
-    const category = isLoan
-      ? 'Other'
-      : categoryOptions.includes(item.category)
-        ? item.category
-        : 'Other';
-
-    prepared.push({
-      item,
-      amountPaise,
-      date,
-      note: normalizeOptional(item.note),
-      personName: isLoan ? personName : null,
-      category,
-      isLoan,
-    });
-  }
-
-  return { prepared, error: null };
 }
 
 function getCorrectionKeyword(item: EditableItem, pendingInput: string): string {
@@ -346,6 +180,7 @@ export function AiQuickAddModal({
   const db = useSQLiteContext();
   const { theme, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [inputText, setInputText] = useState('');
@@ -361,14 +196,17 @@ export function AiQuickAddModal({
   const saveBusyRef = useRef(false);
   const parseRequestIdRef = useRef(0);
   const baseTextRef = useRef('');
+  const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const wasVisibleRef = useRef(visible);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reducedMotion = useReducedMotion();
   const pulseScale = useSharedValue(1);
   const pulseOpacity = useSharedValue(0);
   const overlayOpacity = useSharedValue(0);
-  const sheetTranslateY = useSharedValue(56);
+  const sheetTranslateY = useSharedValue(-24);
   const [shouldRender, setShouldRender] = useState(visible);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -376,11 +214,12 @@ export function AiQuickAddModal({
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent =
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, () => {
-      setKeyboardVisible(true);
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const h = event.endCoordinates?.height;
+      setKeyboardHeight(typeof h === 'number' && Number.isFinite(h) ? h : 0);
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardVisible(false);
+      setKeyboardHeight(0);
     });
     return () => {
       showSub.remove();
@@ -392,72 +231,109 @@ export function AiQuickAddModal({
     if (!inline) {
       return;
     }
-    if (exitTimerRef.current) {
-      clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-    if (visible) {
+
+    const wasVisible = wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+
+    if (visible && !wasVisible) {
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
       setShouldRender(true);
       if (reducedMotion) {
         overlayOpacity.set(1);
         sheetTranslateY.set(0);
       } else {
         overlayOpacity.set(0);
-        sheetTranslateY.set(48);
+        sheetTranslateY.set(-24);
         overlayOpacity.set(
           withTiming(1, {
-            duration: 180,
+            duration: 160,
             easing: theme.motion.easeOut,
           })
         );
         sheetTranslateY.set(
           withTiming(0, {
-            duration: 220,
+            duration: 200,
             easing: theme.motion.easeOut,
           })
         );
       }
-    } else if (shouldRender) {
+    } else if (!visible && wasVisible) {
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
       Keyboard.dismiss();
       if (reducedMotion) {
         overlayOpacity.set(0);
-        sheetTranslateY.set(48);
+        sheetTranslateY.set(-20);
         setShouldRender(false);
       } else {
         overlayOpacity.set(
           withTiming(0, {
-            duration: 150,
+            duration: 140,
             easing: theme.motion.easeOut,
           })
         );
         sheetTranslateY.set(
-          withTiming(48, {
-            duration: 170,
+          withTiming(-20, {
+            duration: 150,
             easing: theme.motion.easeOut,
           })
         );
         exitTimerRef.current = setTimeout(() => {
           setShouldRender(false);
           exitTimerRef.current = null;
-        }, 180);
+        }, 160);
       }
     }
-
-    return () => {
-      if (exitTimerRef.current) {
-        clearTimeout(exitTimerRef.current);
-        exitTimerRef.current = null;
-      }
-    };
   }, [
     inline,
     visible,
-    shouldRender,
     reducedMotion,
     overlayOpacity,
     sheetTranslateY,
     theme.motion.easeOut,
   ]);
+
+  // Auto-open the keyboard smoothly whenever Quick Add opens on the input step.
+  useEffect(() => {
+    if (!visible || items !== null) {
+      return;
+    }
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = setTimeout(() => {
+      inputRef.current?.focus();
+      focusTimerRef.current = null;
+    }, 90);
+    return () => {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, [visible, items]);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const inlineBackdropStyle = useAnimatedStyle(() => ({
     opacity: overlayOpacity.get(),
@@ -489,35 +365,39 @@ export function AiQuickAddModal({
 
   useEffect(() => {
     if (isListening && !reducedMotion) {
-      pulseScale.value = 1;
-      pulseOpacity.value = 0.45;
-      pulseScale.value = withRepeat(
-        withSequence(
-          withTiming(1.32, { duration: 650 }),
-          withTiming(1, { duration: 650 })
-        ),
-        -1,
-        false
+      pulseScale.set(1);
+      pulseOpacity.set(0.45);
+      pulseScale.set(
+        withRepeat(
+          withSequence(
+            withTiming(1.32, { duration: 650 }),
+            withTiming(1, { duration: 650 })
+          ),
+          -1,
+          false
+        )
       );
-      pulseOpacity.value = withRepeat(
-        withSequence(
-          withTiming(0.08, { duration: 650 }),
-          withTiming(0.45, { duration: 650 })
-        ),
-        -1,
-        false
+      pulseOpacity.set(
+        withRepeat(
+          withSequence(
+            withTiming(0.08, { duration: 650 }),
+            withTiming(0.45, { duration: 650 })
+          ),
+          -1,
+          false
+        )
       );
     } else {
       cancelAnimation(pulseScale);
       cancelAnimation(pulseOpacity);
-      pulseScale.value = 1;
-      pulseOpacity.value = 0;
+      pulseScale.set(1);
+      pulseOpacity.set(0);
     }
   }, [isListening, reducedMotion, pulseScale, pulseOpacity]);
 
   const pulseRingStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulseScale.value }],
-    opacity: pulseOpacity.value,
+    transform: [{ scale: pulseScale.get() }],
+    opacity: pulseOpacity.get(),
   }));
 
   const handleMicPress = useCallback(() => {
@@ -817,9 +697,15 @@ export function AiQuickAddModal({
   const selectedCount =
     items?.filter((item) => item.selected).length ?? 0;
 
-  const sheetBottomPadding = keyboardVisible
-    ? theme.spacing.md
-    : Math.max(insets.bottom, theme.spacing.lg);
+  const topOffset = insets.top + 12;
+  const availableCardHeight = Math.max(
+    220,
+    windowHeight -
+      topOffset -
+      (keyboardHeight > 0
+        ? keyboardHeight + 12
+        : Math.max(insets.bottom, 16) + 16)
+  );
 
   const sheetHeader = (
     <View style={styles.headerRow}>
@@ -860,6 +746,7 @@ export function AiQuickAddModal({
 
         <View style={styles.inputWithMicRow}>
           <TextInput
+            ref={inputRef}
             value={inputText}
             onChangeText={handleInputChange}
             placeholder={QUICK_ADD_PLACEHOLDER}
@@ -1210,7 +1097,11 @@ export function AiQuickAddModal({
     }
 
     return (
-      <View style={styles.inlineRoot} accessibilityViewIsModal>
+      <View
+        collapsable={false}
+        style={styles.inlineRoot}
+        accessibilityViewIsModal
+      >
         <Animated.View
           pointerEvents="none"
           style={[
@@ -1220,36 +1111,28 @@ export function AiQuickAddModal({
           ]}
         />
 
-        <KeyboardAvoidingView
-          style={styles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
+        <View style={[styles.topOverlay, { paddingTop: topOffset }]}>
+          <Animated.View
+            style={[
+              styles.commandCard,
+              {
+                backgroundColor: theme.colors.surfaceSolid,
+                borderColor: theme.colors.borderSpecular,
+                maxHeight: availableCardHeight,
+              },
+              inlineSheetAnimStyle,
+            ]}
+          >
+            {sheetHeader}
+            {sheetInner}
+          </Animated.View>
+
           <Pressable
             style={styles.backdropTransparent}
             onPress={handleCancel}
             accessibilityLabel="Close Quick Add"
           />
-          <Animated.View
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: theme.colors.surfaceSolid,
-                borderColor: theme.colors.borderSpecular,
-                paddingBottom: sheetBottomPadding,
-              },
-              inlineSheetAnimStyle,
-            ]}
-          >
-            <View
-              style={[
-                styles.sheetHandle,
-                { backgroundColor: theme.colors.borderSpecular },
-              ]}
-            />
-            {sheetHeader}
-            {sheetInner}
-          </Animated.View>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     );
   }
@@ -1258,38 +1141,34 @@ export function AiQuickAddModal({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleCancel}
     >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <View
+        style={[
+          styles.topOverlay,
+          { paddingTop: topOffset, backgroundColor: theme.colors.scrim },
+        ]}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
-          onPress={handleCancel}
-          accessibilityLabel="Close Quick Add"
-        />
         <View
           style={[
-            styles.sheet,
+            styles.commandCard,
             {
               backgroundColor: theme.colors.surfaceSolid,
               borderColor: theme.colors.borderSpecular,
-              paddingBottom: sheetBottomPadding,
+              maxHeight: availableCardHeight,
             },
           ]}
         >
-          <View
-            style={[
-              styles.sheetHandle,
-              { backgroundColor: theme.colors.borderSpecular },
-            ]}
-          />
           {sheetHeader}
           {sheetInner}
         </View>
-      </KeyboardAvoidingView>
+        <Pressable
+          style={styles.backdropTransparent}
+          onPress={handleCancel}
+          accessibilityLabel="Close Quick Add"
+        />
+      </View>
     </Modal>
   );
 }
@@ -1305,6 +1184,23 @@ function createStyles(theme: AppTheme) {
       bottom: 0,
       left: 0,
       zIndex: 50,
+    },
+    topOverlay: {
+      flex: 1,
+      justifyContent: 'flex-start',
+      paddingHorizontal: spacing.md,
+    },
+    commandCard: {
+      borderRadius: 24,
+      borderWidth: 1,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.lg,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.36,
+      shadowRadius: 24,
+      elevation: 16,
     },
     overlay: {
       flex: 1,

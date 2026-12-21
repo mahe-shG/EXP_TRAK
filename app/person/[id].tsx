@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -79,9 +79,15 @@ function timelineLabel(entry: LedgerTimelineEntry): string {
 export default function PersonLedgerScreen() {
   const db = useSQLiteContext();
   const { theme } = useTheme();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    id?: string | string[];
+    openSettle?: string | string[];
+  }>();
 
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const openSettleParam = Array.isArray(params.openSettle)
+    ? params.openSettle[0]
+    : params.openSettle;
   const personId = Number(rawId);
   const isValidPersonId =
     rawId !== undefined && Number.isInteger(personId) && personId > 0;
@@ -106,6 +112,7 @@ export default function PersonLedgerScreen() {
   const [nudgeTarget, setNudgeTarget] = useState<LendWithRepayments | null>(
     null
   );
+  const [didAutoOpenSettle, setDidAutoOpenSettle] = useState(false);
 
   const loadLedger = useCallback(async () => {
     if (!isValidPersonId) {
@@ -138,6 +145,23 @@ export default function PersonLedgerScreen() {
     },
     [today]
   );
+
+  // When navigated from Lent tab's "Settle" button, open the first pending loan sheet automatically.
+  useEffect(() => {
+    if (openSettleParam !== '1' || didAutoOpenSettle || !ledger) {
+      return;
+    }
+    const firstPending = ledger.lends.find(
+      (lend) => lend.status === 'pending' && lend.pendingAmount > 0
+    );
+    if (firstPending) {
+      setDidAutoOpenSettle(true);
+      setRepayTarget(firstPending);
+      setRepayAmountText('');
+      setRepayDateText(today);
+      setRepayError(null);
+    }
+  }, [openSettleParam, didAutoOpenSettle, ledger, today]);
 
   const closeRepaySheet = useCallback(() => {
     if (isSubmittingRepay) return;

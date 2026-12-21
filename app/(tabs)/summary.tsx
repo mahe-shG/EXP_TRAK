@@ -3,7 +3,12 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  ChevronRight,
+  PieChart as PieChartIcon,
+  Sparkles,
+} from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -27,11 +32,11 @@ import {
   AppButton,
   Card,
   CategoryIconBadge,
-  Chip,
   EmptyState,
   GlassCard,
   ProgressBar,
   ScreenContainer,
+  SummaryBudgetSheet,
   useAppTheme,
   type AmountTone,
 } from '../../src/components';
@@ -132,12 +137,13 @@ interface BudgetRow {
 
 export default function SummaryScreen() {
   const db = useSQLiteContext();
-  const { theme } = useAppTheme();
+  const { theme, privacyMask } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonthISO);
+  const [focusedSliceIndex, setFocusedSliceIndex] = useState<number | null>(null);
   const [totals, setTotals] = useState<MonthTotals>(EMPTY_TOTALS);
   const [breakdown, setBreakdown] = useState<CategoryBreakdownItem[]>([]);
   const [trend, setTrend] = useState<MonthTrendPoint[]>([]);
@@ -202,11 +208,13 @@ export default function SummaryScreen() {
 
   const handlePrevMonth = useCallback(() => {
     lightHaptic();
+    setFocusedSliceIndex(null);
     setSelectedMonth((prev) => shiftMonthISO(prev, -1));
   }, []);
 
   const handleNextMonth = useCallback(() => {
     lightHaptic();
+    setFocusedSliceIndex(null);
     setSelectedMonth((prev) =>
       prev < currentMonthISO() ? shiftMonthISO(prev, 1) : prev
     );
@@ -214,6 +222,7 @@ export default function SummaryScreen() {
 
   const handleJumpToCurrent = useCallback(() => {
     lightHaptic();
+    setFocusedSliceIndex(null);
     setSelectedMonth(currentMonthISO());
   }, []);
 
@@ -323,14 +332,28 @@ export default function SummaryScreen() {
 
   const hasBreakdown = positiveBreakdown.length > 0 && breakdownTotal > 0;
 
-  const pieData = useMemo<pieDataItem[]>(
-    () =>
-      positiveBreakdown.map((item, idx) => ({
-        value: item.total,
-        color: getRampColor(theme, idx),
-      })),
-    [positiveBreakdown, theme]
-  );
+  const pieData = useMemo<pieDataItem[]>(() => {
+    if (privacyMask) {
+      return [{ value: 1, color: theme.colors.surfaceElevated }];
+    }
+    return positiveBreakdown.map((item, idx) => ({
+      value: item.total,
+      color: getRampColor(theme, idx),
+      focused: focusedSliceIndex === idx,
+      onPress: () => {
+        lightHaptic();
+        setFocusedSliceIndex((prev) => (prev === idx ? null : idx));
+      },
+    }));
+  }, [positiveBreakdown, theme, privacyMask, focusedSliceIndex]);
+
+  const focusedItem =
+    !privacyMask &&
+    focusedSliceIndex !== null &&
+    focusedSliceIndex >= 0 &&
+    focusedSliceIndex < positiveBreakdown.length
+      ? positiveBreakdown[focusedSliceIndex]
+      : null;
 
   const topCategories = useMemo(
     () => positiveBreakdown.slice(0, 5),
@@ -560,12 +583,19 @@ export default function SummaryScreen() {
                         strokeWidth={2}
                         strokeColor={theme.colors.surfaceSolid}
                         innerCircleColor={theme.colors.surfaceSolid}
-                        focusOnPress={false}
+                        focusOnPress={!privacyMask}
+                        toggleFocusOnPress
                         centerLabelComponent={() => (
                           <View style={styles.donutCenter}>
-                            <Text style={styles.donutLabel}>OUT</Text>
+                            <Text style={styles.donutLabel} numberOfLines={1}>
+                              {privacyMask
+                                ? 'HIDDEN'
+                                : focusedItem
+                                  ? focusedItem.category.toUpperCase()
+                                  : 'OUT'}
+                            </Text>
                             <AmountText
-                              paise={breakdownTotal}
+                              paise={focusedItem ? focusedItem.total : breakdownTotal}
                               compact
                               respectMask
                               style={styles.donutValue}
@@ -576,40 +606,67 @@ export default function SummaryScreen() {
                     </View>
 
                     <View style={styles.listBlock}>
-                      {positiveBreakdown.map((item, idx) => (
-                        <View
-                          key={item.category}
-                          style={[
-                            styles.legendRow,
-                            idx > 0 && styles.hairlineTop,
-                          ]}
-                        >
-                          <View
+                      {positiveBreakdown.map((item, idx) => {
+                        const isSelected = !privacyMask && focusedSliceIndex === idx;
+                        return (
+                          <Pressable
+                            key={item.category}
+                            onPress={() => {
+                              if (privacyMask) return;
+                              lightHaptic();
+                              setFocusedSliceIndex((prev) =>
+                                prev === idx ? null : idx
+                              );
+                            }}
                             style={[
-                              styles.dot,
-                              { backgroundColor: getRampColor(theme, idx) },
+                              styles.legendRow,
+                              idx > 0 && styles.hairlineTop,
+                              isSelected && {
+                                backgroundColor: theme.colors.surfaceElevated,
+                                borderRadius: 10,
+                                paddingHorizontal: 8,
+                                marginHorizontal: -8,
+                              },
                             ]}
-                          />
-                          <Text style={styles.legendName} numberOfLines={1}>
-                            {item.category}
-                          </Text>
-                          <Text style={styles.legendShare}>
-                            {formatShare(item.share)}
-                          </Text>
-                          <AmountText
-                            paise={item.total}
-                            respectMask
-                            fit
-                            style={styles.legendAmount}
-                          />
-                        </View>
-                      ))}
+                          >
+                            <View
+                              style={[
+                                styles.dot,
+                                {
+                                  backgroundColor: privacyMask
+                                    ? theme.colors.textMuted
+                                    : getRampColor(theme, idx),
+                                },
+                              ]}
+                            />
+                            <Text style={styles.legendName} numberOfLines={1}>
+                              {item.category}
+                            </Text>
+                            <Text style={styles.legendShare}>
+                              {privacyMask ? '••' : formatShare(item.share)}
+                            </Text>
+                            <AmountText
+                              paise={item.total}
+                              respectMask
+                              fit
+                              style={styles.legendAmount}
+                            />
+                          </Pressable>
+                        );
+                      })}
                     </View>
                   </>
                 ) : (
                   <EmptyState
                     title="No spending"
                     style={styles.cardEmpty}
+                    icon={
+                      <PieChartIcon
+                        size={24}
+                        color={theme.colors.textSecondary}
+                        strokeWidth={1.75}
+                      />
+                    }
                   />
                 )}
               </GlassCard>
@@ -772,7 +829,19 @@ export default function SummaryScreen() {
               </View>
 
               <Card>
-                {hasTrend ? (
+                {privacyMask ? (
+                  <EmptyState
+                    title="Hidden"
+                    style={styles.cardEmpty}
+                    icon={
+                      <PieChartIcon
+                        size={24}
+                        color={theme.colors.textSecondary}
+                        strokeWidth={1.75}
+                      />
+                    }
+                  />
+                ) : hasTrend ? (
                   <View style={styles.chartWrap}>
                     <BarChart
                       data={trendChart.data}
@@ -795,12 +864,12 @@ export default function SummaryScreen() {
                       yAxisTextStyle={{
                         fontFamily: theme.fonts.regular,
                         color: theme.colors.textSecondary,
-                        fontSize: 10,
+                        fontSize: 11,
                       }}
                       xAxisLabelTextStyle={{
                         fontFamily: theme.fonts.medium,
                         color: theme.colors.textSecondary,
-                        fontSize: 10,
+                        fontSize: 11,
                       }}
                       formatYLabel={formatTrendYAxisLabel}
                       disableScroll
@@ -819,135 +888,36 @@ export default function SummaryScreen() {
         )}
       </ScrollView>
 
+      <LinearGradient
+        pointerEvents="none"
+        colors={[theme.colors.bg, 'transparent']}
+        style={styles.topFade}
+      />
+
       <AskLedgerModal
         visible={askLedgerVisible}
         onRequestClose={() => setAskLedgerVisible(false)}
       />
 
-      <Modal
+      <SummaryBudgetSheet
         visible={budgetSheetVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={closeBudgetSheet}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <Pressable
-            style={[styles.modalBackdrop, { backgroundColor: theme.colors.scrim }]}
-            onPress={closeBudgetSheet}
-            accessibilityLabel="Close budget sheet"
-          />
-          <View
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: theme.colors.surfaceSolid,
-                borderColor: theme.colors.borderSpecular,
-                paddingBottom: Math.max(insets.bottom, theme.spacing.xl),
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.sheetHandle,
-                { backgroundColor: theme.colors.borderSpecular },
-              ]}
-            />
-            <ScrollView
-              style={styles.sheetScroll}
-              contentContainerStyle={styles.sheetContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={styles.sheetTitle}>
-                {budgetEditCategory
-                  ? `${budgetEditCategory} budget`
-                  : 'Set budget'}
-              </Text>
-
-              {budgetEditCategory === null ? (
-                <View style={styles.sheetChipRow}>
-                  {EXPENSE_CATEGORIES.map((category) => (
-                    <Chip
-                      key={category}
-                      label={category}
-                      active={budgetCategoryDraft === category}
-                      onPress={() => {
-                        setBudgetCategoryDraft(category);
-                        setBudgetFormError(null);
-                      }}
-                      disabled={budgetSubmitAction !== null}
-                    />
-                  ))}
-                </View>
-              ) : null}
-
-              <View
-                style={[
-                  styles.amountWrap,
-                  {
-                    backgroundColor: theme.colors.surfaceElevated,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <Text style={styles.amountCurrency}>₹</Text>
-                <TextInput
-                  value={budgetLimitText}
-                  onChangeText={(text) => {
-                    setBudgetLimitText(text);
-                    if (budgetFormError) setBudgetFormError(null);
-                  }}
-                  placeholder="0"
-                  placeholderTextColor={theme.colors.textMuted}
-                  keyboardType="decimal-pad"
-                  autoFocus={budgetEditCategory !== null}
-                  editable={budgetSubmitAction === null}
-                  accessibilityLabel="Monthly limit in rupees"
-                  style={[
-                    theme.typography.title,
-                    theme.typography.numeric,
-                    styles.amountInput,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                />
-              </View>
-
-              {budgetFormError ? (
-                <Text style={styles.sheetError}>{budgetFormError}</Text>
-              ) : null}
-
-              <View style={styles.sheetActions}>
-                <AppButton
-                  label="Cancel"
-                  variant="secondary"
-                  onPress={closeBudgetSheet}
-                  disabled={budgetSubmitAction !== null}
-                  style={styles.flex1}
-                />
-                <AppButton
-                  label="Save"
-                  onPress={handleSaveBudget}
-                  loading={budgetSubmitAction === 'save'}
-                  disabled={budgetSubmitAction !== null}
-                  style={styles.flex1}
-                />
-              </View>
-              {budgetEditCategory !== null ? (
-                <AppButton
-                  label="Remove"
-                  variant="destructive"
-                  onPress={handleDeleteBudget}
-                  loading={budgetSubmitAction === 'delete'}
-                  disabled={budgetSubmitAction !== null}
-                />
-              ) : null}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        editCategory={budgetEditCategory}
+        categoryDraft={budgetCategoryDraft}
+        limitText={budgetLimitText}
+        formError={budgetFormError}
+        submitAction={budgetSubmitAction}
+        onChangeCategory={(category) => {
+          setBudgetCategoryDraft(category);
+          setBudgetFormError(null);
+        }}
+        onChangeLimit={(text) => {
+          setBudgetLimitText(text);
+          if (budgetFormError) setBudgetFormError(null);
+        }}
+        onClose={closeBudgetSheet}
+        onSave={handleSaveBudget}
+        onDelete={handleDeleteBudget}
+      />
     </ScreenContainer>
   );
 }
@@ -965,6 +935,13 @@ function createStyles(theme: AppTheme) {
     content: {
       paddingHorizontal: layout.screenPadding,
       paddingTop: spacing.sm,
+    },
+    topFade: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 18,
     },
     pressed: {
       opacity: 0.65,

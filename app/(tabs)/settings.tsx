@@ -1,9 +1,11 @@
+import { differenceInCalendarDays } from 'date-fns';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   Bell,
+  ChevronDown,
   ChevronRight,
   Database,
   Minus,
@@ -127,6 +129,30 @@ function MonoIcon({ Icon }: { Icon: LucideIcon }) {
   );
 }
 
+function formatLastBackupLabel(iso: string | null): {
+  text: string;
+  isStale: boolean;
+} {
+  if (!iso) {
+    return { text: 'Last backup: Never', isStale: true };
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return { text: 'Last backup: Never', isStale: true };
+  }
+  const days = Math.max(0, differenceInCalendarDays(new Date(), date));
+  if (days === 0) {
+    return { text: 'Last backup: Today', isStale: false };
+  }
+  if (days === 1) {
+    return { text: 'Last backup: Yesterday', isStale: false };
+  }
+  return {
+    text: `Last backup: ${days} days ago`,
+    isStale: days >= 14,
+  };
+}
+
 function formatBackupCounts(counts: BackupTableCounts): string {
   return [
     `• ${counts.expenses} expenses`,
@@ -240,6 +266,7 @@ export default function SettingsScreen() {
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [dataAction, setDataAction] = useState<DataAction>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
 
   const [aiApiKeyInput, setAiApiKeyInput] = useState('');
   const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
@@ -250,6 +277,8 @@ export default function SettingsScreen() {
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [aiTestStatus, setAiTestStatus] = useState<AiTestStatus | null>(null);
   const [aiEvalSummary, setAiEvalSummary] = useState<AiEvalSummary | null>(null);
+  const [showAiAdvanced, setShowAiAdvanced] = useState(false);
+  const [showAiDiagnostics, setShowAiDiagnostics] = useState(false);
 
   const toggleBusyRef = useRef(false);
   const saveTimeBusyRef = useRef(false);
@@ -270,11 +299,13 @@ export default function SettingsScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [enabledValue, timeValue, appLockValue] = await Promise.all([
-        getSetting(db, SETTING_KEYS.REMINDER_ENABLED),
-        getSetting(db, SETTING_KEYS.REMINDER_TIME),
-        getSetting(db, SETTING_KEYS.APP_LOCK_ENABLED),
-      ]);
+      const [enabledValue, timeValue, appLockValue, lastBackupValue] =
+        await Promise.all([
+          getSetting(db, SETTING_KEYS.REMINDER_ENABLED),
+          getSetting(db, SETTING_KEYS.REMINDER_TIME),
+          getSetting(db, SETTING_KEYS.APP_LOCK_ENABLED),
+          getSetting(db, SETTING_KEYS.LAST_BACKUP_AT),
+        ]);
 
       const time = timeValue ?? DEFAULT_REMINDER_TIME;
       const parsed = parseReminderTime(time);
@@ -284,6 +315,7 @@ export default function SettingsScreen() {
       setHour(parsed.hour);
       setMinute(parsed.minute);
       setAppLockEnabled(appLockValue === '1');
+      setLastBackupAt(lastBackupValue);
 
       await refreshStatus();
     } catch (err) {
@@ -339,6 +371,7 @@ export default function SettingsScreen() {
     setDataAction('export-json');
     try {
       const result = await exportBackupJson(db);
+      setLastBackupAt(await getSetting(db, SETTING_KEYS.LAST_BACKUP_AT));
       setSnackbarMessage(`Exported ${result.fileName}`);
     } catch (err) {
       setSnackbarMessage(
@@ -691,6 +724,11 @@ export default function SettingsScreen() {
     { label: 'ms', value: aiEvalSummary?.avgLatencyMs ?? 0 },
   ];
 
+  const lastBackupInfo = useMemo(
+    () => formatLastBackupLabel(lastBackupAt),
+    [lastBackupAt]
+  );
+
   const switchTrack = {
     false: theme.colors.surfaceElevated,
     true: theme.colors.accent,
@@ -786,48 +824,75 @@ export default function SettingsScreen() {
             />
           </View>
 
-          <TextInput
-            value={aiBaseUrl}
-            onChangeText={setAiBaseUrl}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            editable={!isSavingAiConfig && !isTestingAi}
-            placeholder={DEFAULT_AI_BASE_URL}
-            placeholderTextColor={theme.colors.textMuted}
-            accessibilityLabel="AI base URL"
-            style={styles.input}
-          />
-
-          <TextInput
-            value={aiModel}
-            onChangeText={setAiModel}
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSavingAiConfig && !isTestingAi}
-            placeholder={DEFAULT_AI_MODEL}
-            placeholderTextColor={theme.colors.textMuted}
-            accessibilityLabel="AI model name"
-            style={styles.input}
-          />
-
-          <View style={styles.btnRow}>
-            <AppButton
-              label="Save"
-              variant="secondary"
-              onPress={handleSaveAiConfig}
-              loading={isSavingAiConfig}
-              disabled={isSavingAiConfig || isTestingAi}
-              style={styles.flex1}
+          <Pressable
+            onPress={() => {
+              lightHaptic();
+              setShowAiAdvanced((prev) => !prev);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAiAdvanced }}
+            style={({ pressed }) => [
+              styles.linkFooterRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.rowSubtitle}>Advanced</Text>
+            <ChevronDown
+              size={16}
+              color={theme.colors.textSecondary}
+              strokeWidth={2}
+              style={{
+                transform: [{ rotate: showAiAdvanced ? '180deg' : '0deg' }],
+              }}
             />
-            <AppButton
-              label="Test"
-              onPress={handleTestAiConnection}
-              loading={isTestingAi}
-              disabled={isTestingAi || isSavingAiConfig}
-              style={styles.flex1}
-            />
-          </View>
+          </Pressable>
+
+          {showAiAdvanced ? (
+            <>
+              <TextInput
+                value={aiBaseUrl}
+                onChangeText={setAiBaseUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                editable={!isSavingAiConfig && !isTestingAi}
+                placeholder={DEFAULT_AI_BASE_URL}
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="AI base URL"
+                style={styles.input}
+              />
+
+              <TextInput
+                value={aiModel}
+                onChangeText={setAiModel}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSavingAiConfig && !isTestingAi}
+                placeholder={DEFAULT_AI_MODEL}
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="AI model name"
+                style={styles.input}
+              />
+
+              <View style={styles.btnRow}>
+                <AppButton
+                  label="Save"
+                  variant="secondary"
+                  onPress={handleSaveAiConfig}
+                  loading={isSavingAiConfig}
+                  disabled={isSavingAiConfig || isTestingAi}
+                  style={styles.flex1}
+                />
+                <AppButton
+                  label="Test"
+                  onPress={handleTestAiConnection}
+                  loading={isTestingAi}
+                  disabled={isTestingAi || isSavingAiConfig}
+                  style={styles.flex1}
+                />
+              </View>
+            </>
+          ) : null}
 
           {aiTestStatus ? (
             <Text style={[styles.inlineStatus, { color: aiTestColor }]}>
@@ -835,14 +900,39 @@ export default function SettingsScreen() {
             </Text>
           ) : null}
 
-          <View style={styles.statsStrip}>
-            {aiStats.map((s) => (
-              <View key={s.label} style={styles.statCell}>
-                <Text style={styles.statVal}>{s.value}</Text>
-                <Text style={styles.statLbl}>{s.label}</Text>
-              </View>
-            ))}
-          </View>
+          <Pressable
+            onPress={() => {
+              lightHaptic();
+              setShowAiDiagnostics((prev) => !prev);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAiDiagnostics }}
+            style={({ pressed }) => [
+              styles.linkFooterRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.rowSubtitle}>AI diagnostics</Text>
+            <ChevronDown
+              size={16}
+              color={theme.colors.textSecondary}
+              strokeWidth={2}
+              style={{
+                transform: [{ rotate: showAiDiagnostics ? '180deg' : '0deg' }],
+              }}
+            />
+          </Pressable>
+
+          {showAiDiagnostics ? (
+            <View style={styles.statsStrip}>
+              {aiStats.map((s) => (
+                <View key={s.label} style={styles.statCell}>
+                  <Text style={styles.statVal}>{s.value}</Text>
+                  <Text style={styles.statLbl}>{s.label}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         {/* BUDGETS & RECURRING */}
@@ -902,84 +992,88 @@ export default function SettingsScreen() {
             <Text style={styles.rowSubtitle}>· {scheduledText}</Text>
           </View>
 
-          <Text style={styles.timeDisplay}>
-            {formatTime12(hour, minute, true)}
-          </Text>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.presetRow}
-            keyboardShouldPersistTaps="handled"
-          >
-            {TIME_PRESETS.map((preset) => (
-              <Chip
-                key={preset.label}
-                label={preset.label}
-                active={hour === preset.hour && minute === preset.minute}
-                onPress={() => {
-                  lightHaptic();
-                  setHour(preset.hour);
-                  setMinute(preset.minute);
-                }}
-              />
-            ))}
-          </ScrollView>
-
-          <View style={styles.stepperRow}>
-            <Text style={styles.rowSubtitle}>Hour</Text>
-            <View style={styles.stepperControls}>
-              <StepperButton
-                kind="minus"
-                accessibilityLabel="Decrease hour"
-                onPress={() => adjustHour(-1)}
-              />
-              <Text style={styles.stepperValue}>
-                {String(hour).padStart(2, '0')}
+          {effectiveReminderEnabled ? (
+            <>
+              <Text style={styles.timeDisplay}>
+                {formatTime12(hour, minute, true)}
               </Text>
-              <StepperButton
-                kind="plus"
-                accessibilityLabel="Increase hour"
-                onPress={() => adjustHour(1)}
-              />
-            </View>
-          </View>
 
-          <View style={styles.stepperRow}>
-            <Text style={styles.rowSubtitle}>Minute</Text>
-            <View style={styles.stepperControls}>
-              <StepperButton
-                kind="minus"
-                accessibilityLabel="Decrease minute"
-                onPress={() => adjustMinute(-1)}
-              />
-              <Text style={styles.stepperValue}>
-                {String(minute).padStart(2, '0')}
-              </Text>
-              <StepperButton
-                kind="plus"
-                accessibilityLabel="Increase minute"
-                onPress={() => adjustMinute(1)}
-              />
-            </View>
-          </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.presetRow}
+                keyboardShouldPersistTaps="handled"
+              >
+                {TIME_PRESETS.map((preset) => (
+                  <Chip
+                    key={preset.label}
+                    label={preset.label}
+                    active={hour === preset.hour && minute === preset.minute}
+                    onPress={() => {
+                      lightHaptic();
+                      setHour(preset.hour);
+                      setMinute(preset.minute);
+                    }}
+                  />
+                ))}
+              </ScrollView>
 
-          <View style={styles.btnRow}>
-            <AppButton
-              label="Save Time"
-              onPress={handleSaveTime}
-              disabled={!isTimeDirty}
-              loading={isSavingTime}
-              style={styles.flex1}
-            />
-            <AppButton
-              label="Test"
-              variant="secondary"
-              onPress={handleSendTest}
-              loading={isSendingTest}
-              style={styles.flex1}
-            />
-          </View>
+              <View style={styles.stepperRow}>
+                <Text style={styles.rowSubtitle}>Hour</Text>
+                <View style={styles.stepperControls}>
+                  <StepperButton
+                    kind="minus"
+                    accessibilityLabel="Decrease hour"
+                    onPress={() => adjustHour(-1)}
+                  />
+                  <Text style={styles.stepperValue}>
+                    {String(hour).padStart(2, '0')}
+                  </Text>
+                  <StepperButton
+                    kind="plus"
+                    accessibilityLabel="Increase hour"
+                    onPress={() => adjustHour(1)}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.stepperRow}>
+                <Text style={styles.rowSubtitle}>Minute</Text>
+                <View style={styles.stepperControls}>
+                  <StepperButton
+                    kind="minus"
+                    accessibilityLabel="Decrease minute"
+                    onPress={() => adjustMinute(-1)}
+                  />
+                  <Text style={styles.stepperValue}>
+                    {String(minute).padStart(2, '0')}
+                  </Text>
+                  <StepperButton
+                    kind="plus"
+                    accessibilityLabel="Increase minute"
+                    onPress={() => adjustMinute(1)}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.btnRow}>
+                <AppButton
+                  label="Save Time"
+                  onPress={handleSaveTime}
+                  disabled={!isTimeDirty}
+                  loading={isSavingTime}
+                  style={styles.flex1}
+                />
+                <AppButton
+                  label="Test"
+                  variant="secondary"
+                  onPress={handleSendTest}
+                  loading={isSendingTest}
+                  style={styles.flex1}
+                />
+              </View>
+            </>
+          ) : null}
 
           {inlineNotice ? (
             <Text style={[styles.inlineStatus, { color: theme.colors.danger }]}>
@@ -1014,7 +1108,14 @@ export default function SettingsScreen() {
             <MonoIcon Icon={Database} />
             <View style={styles.flex1}>
               <Text style={styles.rowTitle}>Local Storage</Text>
-              <Text style={styles.rowSubtitle}>JSON · CSV</Text>
+              <Text
+                style={[
+                  styles.rowSubtitle,
+                  lastBackupInfo.isStale && { color: theme.colors.warning },
+                ]}
+              >
+                {lastBackupInfo.text}
+              </Text>
             </View>
           </View>
           <AppButton
@@ -1218,7 +1319,7 @@ function createStyles(theme: AppTheme) {
     statLbl: {
       ...typography.badge,
       color: colors.textMuted,
-      fontSize: 10,
+      fontSize: 11,
     },
     timeDisplay: {
       ...typography.hero,
