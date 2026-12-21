@@ -8,26 +8,13 @@ Designed as a portrait, one-handed daily driver with a **black-and-white glassmo
 
 ## Screenshots
 
-> No app screenshots are committed yet. Capture these screens on your phone (or installed preview APK) and save them under `docs/screenshots/` using the filenames below to populate this gallery.
-
 | Home (Dark) | Home (Light) | Quick Add (AI + Voice) |
 | :---: | :---: | :---: |
-| ![Home Dark Mode](docs/screenshots/home-dark.png) | ![Home Light Mode](docs/screenshots/home-light.png) | ![AI Quick Add](docs/screenshots/quick-add.png) |
-| `docs/screenshots/home-dark.png` | `docs/screenshots/home-light.png` | `docs/screenshots/quick-add.png` |
+| <img src="docs/screenshots/home-dark.png" width="240" alt="Home Dark Mode" /> | <img src="docs/screenshots/home-light.png" width="240" alt="Home Light Mode" /> | <img src="docs/screenshots/quick-add.png" width="240" alt="AI Quick Add" /> |
 
-| Lent & Borrowed | Person Ledger | Summary & Budgets | Settings |
-| :---: | :---: | :---: | :---: |
-| ![Lent Tab](docs/screenshots/lent.png) | ![Person Ledger](docs/screenshots/person-ledger.png) | ![Summary Charts](docs/screenshots/summary.png) | ![Settings](docs/screenshots/settings.png) |
-| `docs/screenshots/lent.png` | `docs/screenshots/person-ledger.png` | `docs/screenshots/summary.png` | `docs/screenshots/settings.png` |
-
-<details>
-<summary>Quick capture tips</summary>
-
-1. Create the folder: `mkdir docs\screenshots` (PowerShell) or `mkdir -p docs/screenshots` (bash).
-2. Enable **Privacy Mask** (eye toggle on Home) or use sample entries before taking screenshots if you prefer not to share personal amounts.
-3. Capture portrait screenshots from the installed Android preview APK so glass blur, notifications, and voice mic UI match the real build.
-
-</details>
+| Lent & Borrowed | Summary & Budgets | Settings |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/lent.png" width="240" alt="Lent Tab" valign="top" /> | <img src="docs/screenshots/summary.png" width="240" alt="Summary Charts & Budgets" valign="top" /> | <img src="docs/screenshots/settings.png" width="240" alt="Settings" valign="top" /> |
 
 ---
 
@@ -56,7 +43,7 @@ Designed as a portrait, one-handed daily driver with a **black-and-white glassmo
 ### Lent & Borrowed (`Lent` & `Person Ledger`)
 - **Separate ledger** — lends, borrowings, repayments, and waivers **never** alter Home totals, Summary charts, or budgets.
 - **Summary strip** showing **You are owed** vs **You owe** totals and people counts.
-- **Quick search** and segmented filter pills (`Active`, `Overdue`, `All`).
+- **Quick search** and segmented filter pills (`Lent`, `Borrowed`, `Settled`).
 - **Case-insensitive person deduplication** (e.g., `"rahul"` reuses `"Rahul"`).
 - **Partial repayment progress bars** shown on active partially-repaid loans (hidden on settled rows).
 - **Direct row actions**: **Nudge** opens the reminder draft sheet directly; **Settle** jumps into `/person/[id]?openSettle=1` and opens the repayment bottom sheet.
@@ -237,6 +224,8 @@ EXP_TRAK/
 │   ├── ts-test-loader.mjs            # TypeScript strip/resolve loader for Node test runner
 │   └── reset-project.js              # Default Expo template utility
 ├── assets/                           # App icons, splash screen, notification icon
+├── docs/
+│   └── screenshots/                  # README app screenshots
 ├── .github/workflows/typecheck.yml   # CI: tsc --noEmit + npm test on Node 24
 ├── app.json                          # Expo config (package: com.mahesh.expensetracker)
 ├── eas.json                          # EAS Build profiles (preview builds installable APK)
