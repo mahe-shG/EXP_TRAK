@@ -32,7 +32,10 @@ export function AmbientBackdrop() {
   const ribbonShift = useSharedValue(0);
 
   useEffect(() => {
-    if (reducedMotion || Platform.OS === 'web') {
+    // Keep the ambient backdrop static on Android (and when reducedMotion/web)
+    // because Android's live BlurTargetView re-captures and re-blurs the entire
+    // backdrop every frame whenever children animate, causing severe scroll jank.
+    if (reducedMotion || Platform.OS === 'web' || Platform.OS === 'android') {
       cancelAnimation(orb1X);
       cancelAnimation(orb1Y);
       cancelAnimation(orb2X);

@@ -248,27 +248,20 @@ function SwipeDeleteAction({
 
 const ExpenseRow = React.memo(function ExpenseRow({
   item,
-  index,
   isFirstInSection,
   onPress,
   onDelete,
 }: {
   item: Expense;
-  index: number;
   isFirstInSection: boolean;
   onPress: (id: number) => void;
   onDelete: (item: Expense) => void;
 }) {
   const { theme } = useAppTheme();
-  const reducedMotion = useReducedMotion();
   const isIncome = item.type === 'income';
   const paymentMode = formatPaymentMode(item.payment_mode);
   const title = item.note?.trim() || item.category;
   const subLabel = item.note?.trim() ? item.category : null;
-
-  const entering = reducedMotion
-    ? undefined
-    : FadeInDown.duration(220).delay(Math.min(index, 6) * 24);
 
   const renderRightActions = useCallback(
     (progress: SharedValue<number>) => (
@@ -282,26 +275,25 @@ const ExpenseRow = React.memo(function ExpenseRow({
   );
 
   return (
-    <Animated.View entering={entering}>
-      <ReanimatedSwipeable
-        containerStyle={rowStyles.swipeContainer}
-        friction={2}
-        rightThreshold={40}
-        overshootRight={false}
-        renderRightActions={renderRightActions}
+    <ReanimatedSwipeable
+      containerStyle={rowStyles.swipeContainer}
+      friction={2}
+      rightThreshold={40}
+      overshootRight={false}
+      renderRightActions={renderRightActions}
+    >
+      <Pressable
+        onPress={() => onPress(item.id)}
+        style={({ pressed }) => [
+          rowStyles.row,
+          !isFirstInSection && {
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.border,
+          },
+          pressed && rowStyles.rowPressed,
+        ]}
+        accessibilityRole="button"
       >
-        <Pressable
-          onPress={() => onPress(item.id)}
-          style={({ pressed }) => [
-            rowStyles.row,
-            !isFirstInSection && {
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.border,
-            },
-            pressed && rowStyles.rowPressed,
-          ]}
-          accessibilityRole="button"
-        >
         <CategoryIconBadge category={item.category} size={40} iconSize={18} />
 
         <View style={rowStyles.rowCenter}>
@@ -360,9 +352,8 @@ const ExpenseRow = React.memo(function ExpenseRow({
           signed
           style={[rowStyles.amount, { fontFamily: theme.fonts.bold }]}
         />
-        </Pressable>
-      </ReanimatedSwipeable>
-    </Animated.View>
+      </Pressable>
+    </ReanimatedSwipeable>
   );
 });
 
@@ -695,7 +686,6 @@ export default function HomeScreen() {
     ({ item, index }: { item: Expense; index: number }) => (
       <ExpenseRow
         item={item}
-        index={index}
         isFirstInSection={index === 0}
         onPress={handleRowPress}
         onDelete={handleRowDelete}
@@ -1137,6 +1127,11 @@ export default function HomeScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        initialNumToRender={14}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        updateCellsBatchingPeriod={40}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}

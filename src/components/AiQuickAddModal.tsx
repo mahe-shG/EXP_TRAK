@@ -124,8 +124,16 @@ function getTypeTone(theme: AppTheme, type: QuickEntryType): string {
   }
 }
 
-function getCorrectionKeyword(item: EditableItem, pendingInput: string): string {
-  return item.note.trim() || pendingInput.trim();
+function getCorrectionKeyword(
+  item: EditableItem,
+  pendingInput: string,
+  totalItems: number
+): string {
+  const note = item.note.trim();
+  if (note) {
+    return note;
+  }
+  return totalItems === 1 ? pendingInput.trim() : '';
 }
 
 /**
@@ -639,7 +647,11 @@ export function AiQuickAddModal({
             itemType === 'expense' &&
             preparedItem.category !== item.original.category
           ) {
-            const keyword = getCorrectionKeyword(item, pending.inputText);
+            const keyword = getCorrectionKeyword(
+              item,
+              pending.inputText,
+              currentItems.length
+            );
             if (keyword) {
               try {
                 await recordCategoryCorrection(

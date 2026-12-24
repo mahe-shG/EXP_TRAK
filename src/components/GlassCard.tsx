@@ -95,7 +95,7 @@ export function GlassCard({
           blurMethod={
             Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined
           }
-          blurReductionFactor={Platform.OS === 'android' ? 4 : undefined}
+          blurReductionFactor={Platform.OS === 'android' ? 6 : undefined}
           intensity={safeIntensity}
           tint={isDark ? 'dark' : 'light'}
           style={StyleSheet.absoluteFill}

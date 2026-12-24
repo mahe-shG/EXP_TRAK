@@ -121,25 +121,20 @@ const PersonRow = React.memo(function PersonRow({
     metaParts.push('Settled');
   }
 
-  const entering = reducedMotion
-    ? undefined
-    : FadeInDown.duration(220).delay(Math.min(index, 6) * 24);
-
   return (
-    <Animated.View entering={entering}>
-      <Pressable
-        onPress={() => onPress(item.personId)}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.name} ledger`}
-        style={({ pressed }) => [
-          styles.row,
-          !isFirst && {
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.border,
-          },
-          pressed && styles.pressed,
-        ]}
-      >
+    <Pressable
+      onPress={() => onPress(item.personId)}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.name} ledger`}
+      style={({ pressed }) => [
+        styles.row,
+        !isFirst && {
+          borderTopWidth: 1,
+          borderTopColor: theme.colors.border,
+        },
+        pressed && styles.pressed,
+      ]}
+    >
         <View style={styles.rowTop}>
           {/* Monochrome initials circle */}
           <View
@@ -278,7 +273,6 @@ const PersonRow = React.memo(function PersonRow({
           </View>
         ) : null}
       </Pressable>
-    </Animated.View>
   );
 });
 
@@ -652,6 +646,11 @@ export default function LentScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 150 },
         ]}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        updateCellsBatchingPeriod={40}
+        removeClippedSubviews={Platform.OS === 'android'}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl

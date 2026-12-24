@@ -72,10 +72,34 @@ function normalizeDate(value: unknown): string {
   return todayISO();
 }
 
+function normalizeRupeeNumber(value: unknown): unknown {
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.replace(/[₹,\s]/g, '').trim();
+    if (!cleaned) {
+      return value;
+    }
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return value;
+}
+
 const rawQuickEntrySchema = z
   .object({
-    type: z.enum(QUICK_ENTRY_TYPES),
-    amountRupees: z.number().positive().max(1_000_000_000),
+    type: z.preprocess(
+      (value) =>
+        typeof value === 'string' ? value.trim().toLowerCase() : value,
+      z.enum(QUICK_ENTRY_TYPES)
+    ),
+    amountRupees: z.preprocess(
+      normalizeRupeeNumber,
+      z.number().positive().max(1_000_000_000)
+    ),
     category: z.preprocess(
       (value) => normalizeString(value),
       z.string().nullable()
@@ -180,9 +204,8 @@ export interface ParseLedgerFailure {
 
 export type ParseLedgerResult = ParseLedgerSuccess | ParseLedgerFailure;
 
-// `ai_log` feature 'ask_ledger' is intentionally typed here instead of widening
-// the shared union in `src/db/aiLog.ts` (out of Phase 9 file scope).
-const ASK_LEDGER_FEATURE = 'ask_ledger' as unknown as AiLogEntry['feature'];
+// Map to allowed SQLite `ai_log.feature` CHECK values ('parse_entry', 'categorize', 'insights', 'draft_reminder').
+const ASK_LEDGER_FEATURE: AiLogEntry['feature'] = 'insights';
 
 const LEND_NUDGE_TONES = ['casual', 'friendly', 'direct'] as const;
 
@@ -207,8 +230,8 @@ export interface DraftLendNudgeSuccess {
 
 export type DraftLendNudgeResult = DraftLendNudgeSuccess;
 
-// `ai_log` feature 'lend_nudge' is kept local for the same reason as above.
-const LEND_NUDGE_FEATURE = 'lend_nudge' as unknown as AiLogEntry['feature'];
+// Map to allowed SQLite `ai_log.feature` CHECK values ('parse_entry', 'categorize', 'insights', 'draft_reminder').
+const LEND_NUDGE_FEATURE: AiLogEntry['feature'] = 'draft_reminder';
 
 export async function getApiKey(): Promise<string | null> {
   try {
@@ -341,13 +364,15 @@ async function applyLocalCategoryCorrections(
 ): Promise<ParsedQuickEntry[]> {
   const resolved: ParsedQuickEntry[] = [];
 
+  const isMultiItem = items.length > 1;
+
   for (const item of items) {
     if (item.type !== 'expense') {
       resolved.push(item);
       continue;
     }
 
-    const lookupText = item.note ?? inputText;
+    const lookupText = item.note ?? (isMultiItem ? null : inputText);
     if (!lookupText) {
       resolved.push(item);
       continue;
@@ -475,6 +500,50 @@ function extractAssistantContent(payload: unknown): string | null {
   return null;
 }
 
+function extractJsonPayload(content: string): string {
+  let text = content.trim();
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    text = fenced[1].trim();
+  }
+  if (
+    (text.startsWith('{') && text.endsWith('}')) ||
+    (text.startsWith('[') && text.endsWith(']'))
+  ) {
+    return text;
+  }
+  const objStart = text.indexOf('{');
+  const objEnd = text.lastIndexOf('}');
+  const arrStart = text.indexOf('[');
+  const arrEnd = text.lastIndexOf(']');
+
+  if (
+    arrStart >= 0 &&
+    arrEnd > arrStart &&
+    (objStart === -1 || arrStart < objStart)
+  ) {
+    return text.slice(arrStart, arrEnd + 1);
+  }
+  if (objStart >= 0 && objEnd > objStart) {
+    return text.slice(objStart, objEnd + 1);
+  }
+  return text;
+}
+
+function normalizeQuickEntryEnvelope(parsed: unknown): unknown {
+  if (Array.isArray(parsed)) {
+    return { items: parsed };
+  }
+  if (
+    isRecord(parsed) &&
+    !('items' in parsed) &&
+    ('amountRupees' in parsed || 'type' in parsed)
+  ) {
+    return { items: [parsed] };
+  }
+  return parsed;
+}
+
 function extractJsonObject(content: string): string {
   let text = content.trim();
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -566,6 +635,7 @@ export async function parseNaturalLanguageEntry(
         },
         body: JSON.stringify({
           model: config.model,
+          temperature: 0,
           messages: [
             {
               role: 'system',
@@ -610,7 +680,7 @@ export async function parseNaturalLanguageEntry(
       throw new Error('AI provider returned an empty response.');
     }
 
-    const jsonCandidate = extractJsonObject(rawOutput);
+    const jsonCandidate = extractJsonPayload(rawOutput);
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(jsonCandidate);
@@ -618,7 +688,9 @@ export async function parseNaturalLanguageEntry(
       throw new Error('AI response was not valid JSON.');
     }
 
-    const validation = parsedQuickEntryResponseSchema.safeParse(parsedJson);
+    const validation = parsedQuickEntryResponseSchema.safeParse(
+      normalizeQuickEntryEnvelope(parsedJson)
+    );
     if (!validation.success) {
       const issue = validation.error.issues[0];
       const location = issue?.path.length ? issue.path.join('.') : 'response';
@@ -723,6 +795,7 @@ export async function parseLedgerQuestion(
         },
         body: JSON.stringify({
           model: config.model,
+          temperature: 0,
           messages: [
             {
               role: 'system',
