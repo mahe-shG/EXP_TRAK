@@ -82,21 +82,18 @@ function getInitials(name: string): string {
 
 const PersonRow = React.memo(function PersonRow({
   item,
-  index,
   isFirst,
   onPress,
   onNudge,
   onSettle,
 }: {
   item: PersonLendSummary;
-  index: number;
   isFirst: boolean;
   onPress: (personId: number) => void;
   onNudge: (item: PersonLendSummary) => void;
   onSettle: (personId: number) => void;
 }) {
   const { theme } = useAppTheme();
-  const reducedMotion = useReducedMotion();
 
   const isSettled = item.pendingCount === 0;
   const isOwedToMe = item.netPending > 0;
@@ -438,7 +435,6 @@ export default function LentScreen() {
     ({ item, index }: { item: PersonLendSummary; index: number }) => (
       <PersonRow
         item={item}
-        index={index}
         isFirst={index === 0}
         onPress={handlePersonPress}
         onNudge={handleNudgePress}

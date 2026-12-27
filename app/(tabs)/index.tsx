@@ -4,8 +4,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -1233,68 +1231,6 @@ function createStyles(theme: AppTheme) {
       borderRadius: radii.pill,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    heroCard: {
-      marginTop: spacing.xs,
-      marginBottom: spacing.md,
-    },
-    balanceLabel: {
-      ...typography.sectionLabel,
-      color: colors.textSecondary,
-      marginBottom: spacing.xs,
-    },
-    balanceValue: {
-      ...typography.hero,
-      letterSpacing: -0.8,
-      marginBottom: spacing.md,
-    },
-    inOutRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    statPillIn: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      minWidth: 0,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
-      borderRadius: radii.control,
-      backgroundColor: theme.isDark
-        ? 'rgba(108, 196, 155, 0.09)'
-        : 'rgba(31, 122, 90, 0.06)',
-      borderWidth: 1,
-      borderColor: theme.isDark
-        ? 'rgba(108, 196, 155, 0.22)'
-        : 'rgba(31, 122, 90, 0.18)',
-    },
-    statPillOut: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      minWidth: 0,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
-      borderRadius: radii.control,
-      backgroundColor: theme.isDark
-        ? 'rgba(224, 133, 120, 0.09)'
-        : 'rgba(181, 74, 64, 0.06)',
-      borderWidth: 1,
-      borderColor: theme.isDark
-        ? 'rgba(224, 133, 120, 0.22)'
-        : 'rgba(181, 74, 64, 0.18)',
-    },
-    inOutLabel: {
-      ...typography.sectionLabel,
-      color: colors.textSecondary,
-      fontSize: 11,
-    },
-    inOutValue: {
-      ...typography.meta,
-      fontFamily: theme.fonts.bold,
-      flexShrink: 1,
     },
     aiBarWrap: {
       marginBottom: spacing.sm,
