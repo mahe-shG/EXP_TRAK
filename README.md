@@ -4,6 +4,8 @@ An offline-first, single-user personal expense tracker for Android built with **
 
 Designed as a portrait, one-handed daily driver with a **black-and-white glassmorphism** interface (subtle muted accents strictly on income, expense, and lent signals), **strict ledger separation** between everyday spending and money lent/borrowed, and an **optional BYOK (bring-your-own-key) AI assistant** that never saves data without your confirmation.
 
+**[Download Latest Android APK](https://github.com/mahe-shG/EXP_TRAK/releases/latest)**
+
 ---
 
 ## Screenshots
@@ -207,6 +209,7 @@ EXP_TRAK/
 │   │   ├── notifications.ts          # Deterministic daily & due-date reminder scheduler
 │   │   └── security.ts               # Biometric / device credential helpers
 │   └── utils/
+│       ├── aiParse.ts                # Pure JSON extraction & rupee normalization for AI responses
 │       ├── clipboard.ts              # expo-clipboard wrapper (with Web Clipboard API fallback)
 │       ├── dates.ts                  # Local YYYY-MM-DD helpers & strict parsing
 │       ├── money.ts                  # toPaise, formatINR, formatCompactINR (Unicode minus)
@@ -214,6 +217,7 @@ EXP_TRAK/
 │       └── undo.ts                   # Shared last-deleted expense handoff for 5s Undo
 │
 ├── tests/                            # Node 24 native unit tests (zero native deps)
+│   ├── aiParse.test.mjs
 │   ├── backup.test.mjs
 │   ├── dates.test.mjs
 │   ├── ledgerQuery.test.mjs
@@ -274,7 +278,7 @@ npm run start       # Start Expo dev server
 npm run android     # Start and open on Android
 npm run web         # Start web target (with sqlite WASM headers via metro.config.js)
 npm run lint        # Run npx expo lint
-npm test            # Run all 6 Node unit test suites
+npm test            # Run all 7 Node unit test suites
 ```
 
 ### Verification Commands
@@ -296,6 +300,7 @@ Tests live in `tests/` and run with Node 24's built-in test runner plus `scripts
 - `tests/lends.test.mjs` — partial repayments, overpayment rejection, auto-settle at zero, waived amount on early settle, idempotency, child repayment deletion order.
 - `tests/ledgerQuery.test.mjs` — `LedgerQuerySpec` validation, category canonicalization, rejection of invalid dates/categories/targets.
 - `tests/backup.test.mjs` — v2 payload round-trip, v1 defaults, rejecting float amounts and invalid app IDs (via Expo-free `src/services/backupSchemas.ts`).
+- `tests/aiParse.test.mjs` — rupee string coercion (`₹1,250.50`), fenced/prose JSON extraction, and array/single-object envelope normalization.
 - `tests/quickAdd.test.mjs` — editable item normalization, invalid date/person rejection, default `upi` payment mode on expense/income vs `null` on loans.
 
 GitHub Actions (`.github/workflows/typecheck.yml`) runs `npx tsc --noEmit` and `npm test` on every push and pull request to `main`.
