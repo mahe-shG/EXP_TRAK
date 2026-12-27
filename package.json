@@ -50,7 +50,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --import ./scripts/ts-test-loader.mjs --test tests/money.test.mjs tests/dates.test.mjs tests/lends.test.mjs tests/ledgerQuery.test.mjs tests/backup.test.mjs tests/quickAdd.test.mjs"
+    "test": "node --import ./scripts/ts-test-loader.mjs --test tests/money.test.mjs tests/dates.test.mjs tests/lends.test.mjs tests/ledgerQuery.test.mjs tests/backup.test.mjs tests/quickAdd.test.mjs tests/aiParse.test.mjs"
   },
   "private": true
 }

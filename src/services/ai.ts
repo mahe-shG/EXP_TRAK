@@ -15,6 +15,12 @@ import {
 import { LedgerQuerySpec } from '../db/ledgerQuery';
 import { getSetting, setSetting, SETTING_KEYS } from '../db/settings';
 import {
+  extractJsonObject,
+  extractJsonPayload,
+  normalizeQuickEntryEnvelope,
+  normalizeRupeeNumber,
+} from '../utils/aiParse';
+import {
   isOverdue,
   isValidISODate,
   parseISOStrict,
@@ -70,23 +76,6 @@ function normalizeDate(value: unknown): string {
     }
   }
   return todayISO();
-}
-
-function normalizeRupeeNumber(value: unknown): unknown {
-  if (typeof value === 'number') {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const cleaned = value.replace(/[₹,\s]/g, '').trim();
-    if (!cleaned) {
-      return value;
-    }
-    const parsed = Number(cleaned);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return value;
 }
 
 const rawQuickEntrySchema = z
@@ -498,67 +487,6 @@ function extractAssistantContent(payload: unknown): string | null {
   }
 
   return null;
-}
-
-function extractJsonPayload(content: string): string {
-  let text = content.trim();
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced?.[1]) {
-    text = fenced[1].trim();
-  }
-  if (
-    (text.startsWith('{') && text.endsWith('}')) ||
-    (text.startsWith('[') && text.endsWith(']'))
-  ) {
-    return text;
-  }
-  const objStart = text.indexOf('{');
-  const objEnd = text.lastIndexOf('}');
-  const arrStart = text.indexOf('[');
-  const arrEnd = text.lastIndexOf(']');
-
-  if (
-    arrStart >= 0 &&
-    arrEnd > arrStart &&
-    (objStart === -1 || arrStart < objStart)
-  ) {
-    return text.slice(arrStart, arrEnd + 1);
-  }
-  if (objStart >= 0 && objEnd > objStart) {
-    return text.slice(objStart, objEnd + 1);
-  }
-  return text;
-}
-
-function normalizeQuickEntryEnvelope(parsed: unknown): unknown {
-  if (Array.isArray(parsed)) {
-    return { items: parsed };
-  }
-  if (
-    isRecord(parsed) &&
-    !('items' in parsed) &&
-    ('amountRupees' in parsed || 'type' in parsed)
-  ) {
-    return { items: [parsed] };
-  }
-  return parsed;
-}
-
-function extractJsonObject(content: string): string {
-  let text = content.trim();
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced?.[1]) {
-    text = fenced[1].trim();
-  }
-  if (text.startsWith('{') && text.endsWith('}')) {
-    return text;
-  }
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start >= 0 && end > start) {
-    return text.slice(start, end + 1);
-  }
-  return text;
 }
 
 async function safeLogAiEvent(
